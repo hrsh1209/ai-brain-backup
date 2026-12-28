@@ -33,6 +33,7 @@ run_case() { # name, Cursor dir used by the OLD machine
   HOME="$old" "$old/.local/bin/ai-brain-backup" >/dev/null
   [[ -f "$old/.config/ai-brain-backup/manifest.json" ]] || fail "$1: manifest missing"
   grep -q '"schema": 1' "$old/.config/ai-brain-backup/manifest.json" || fail "$1: manifest invalid"
+  grep -qF '"tools": ["cursor", "claude-code"]' "$old/.config/ai-brain-backup/manifest.json" || fail "$1: manifest tools"
   HOME="$old" "$old/.local/bin/ai-brain-backup" status | grep "Last backup:" >/dev/null || fail "$1: status"
   HOME="$old" "$old/.local/bin/ai-brain-backup" list | grep "brain" >/dev/null || fail "$1: list"
   HOME="$old" "$old/.local/bin/ai-brain-backup" verify | grep "VERIFY OK" >/dev/null || fail "$1: verify"
@@ -56,6 +57,7 @@ run_case() { # name, Cursor dir used by the OLD machine
 
 run_case same-os "$NATIVE"
 run_case cross-os "$FOREIGN"
+run_case from-windows "AppData/Roaming/Cursor"
 
 # Secrets opt-out: known key and login files stay out, everything else is still backed up and restorable.
 shome="$WORK/secrets home"

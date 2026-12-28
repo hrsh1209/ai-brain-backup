@@ -49,7 +49,11 @@ notify_failure() {
 }
 
 write_manifest() {
-  local count="$1" ver host
+  local count="$1" ver host entry tools=""
+  for entry in cursor:.cursor claude-code:.claude codex:.codex gemini-cli:.gemini copilot-cli:.copilot \
+    continue:.continue opencode:.config/opencode windsurf:.codeium/windsurf; do
+    if [[ -d "$HOME/${entry#*:}" ]]; then tools+="${tools:+, }\"${entry%%:*}\""; fi
+  done
   ver="$(restic version | awk '{print $2}')"
   host="$(hostname -s 2>/dev/null || hostname)"
   cat > "$CONF_DIR/manifest.json" <<EOF
@@ -60,6 +64,7 @@ write_manifest() {
   "os": "$(uname -s)",
   "arch": "$(uname -m)",
   "restic_version": "$ver",
+  "tools": [$tools],
   "paths_count": $count
 }
 EOF

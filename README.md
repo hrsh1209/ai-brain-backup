@@ -5,11 +5,11 @@
 
 Losing your laptop should not mean losing your AI's memory.
 
-Encrypted daily backup and restore for local AI tool data (Cursor, Claude Code, Codex, Gemini CLI, skills and knowledge notes) on macOS and Linux, using [restic](https://restic.net). Set it up once, then check it monthly.
+Encrypted daily backup and restore for local AI tool data (Cursor, Claude Code, Codex, Gemini CLI, skills and knowledge notes) on macOS, Linux and Windows, using [restic](https://restic.net). Set it up once, then check it monthly.
 
 > **Know before you start:** by default, backups include SSH keys and login tokens. They are encrypted before they leave your machine, but anyone with the backup *and* its password can read them. You can [leave them out](#leave-out-ssh-keys-and-logins). If you lose the password, nobody can recover the backup.
 
-**Contents:** [Set up](#set-up) · [Set up with your AI agent](#set-up-with-your-ai-agent) · [Where to store backups](#where-to-store-backups) · [What is backed up](#what-is-backed-up) · [Restore](#restore-on-a-new-machine) · [Keep it healthy](#keep-it-healthy) · [Troubleshooting](#troubleshooting) · [Upgrade or uninstall](#upgrade-or-uninstall) · [Support](#support)
+**Contents:** [Set up](#set-up) · [Set up with your AI agent](#set-up-with-your-ai-agent) · [Where to store backups](#where-to-store-backups) · [What is backed up](#what-is-backed-up) · [Restore](#restore-on-a-new-machine) · [Search your past chats](#search-your-past-chats-mcp) · [Keep it healthy](#keep-it-healthy) · [Troubleshooting](#troubleshooting) · [Upgrade or uninstall](#upgrade-or-uninstall) · [Support](#support)
 
 ## Set up
 
@@ -29,11 +29,30 @@ The installer gets restic from Homebrew, apt, dnf, pacman, zypper or apk.
 </details>
 
 <details>
-<summary><b>Windows (WSL2)</b></summary>
+<summary><b>Windows (PowerShell)</b></summary>
 
-Run the steps above in your WSL terminal. This covers tools used **inside WSL**.
+No admin rights needed. The installer gets restic from winget, Scoop or Chocolatey.
 
-Cursor for Windows keeps its data on the Windows side. To back it up too, add its folders to `~/.config/ai-brain-backup/paths.txt`, for example `/mnt/c/Users/<you>/AppData/Roaming/Cursor/User`. `restore.sh` only restores files under your WSL home, so you would have to restore those folders with restic yourself. Native PowerShell is not supported yet.
+```powershell
+git clone https://github.com/hrsh1209/ai-brain-backup.git; cd ai-brain-backup
+powershell -ExecutionPolicy Bypass -File .\install.ps1        # asks the same questions
+& "$env:USERPROFILE\.local\bin\ai-brain-backup.cmd"           # first backup
+powershell -ExecutionPolicy Bypass -File .\restore.ps1        # prove it restores
+& "$env:USERPROFILE\.local\bin\ai-brain-backup.cmd" status
+```
+
+In the rest of this page, `~` is your user folder (`%USERPROFILE%`). Use these instead of the macOS and Linux commands:
+
+| macOS and Linux | Windows |
+|---|---|
+| `NAME=value ./install.sh` | `$env:NAME = 'value'; powershell -ExecutionPolicy Bypass -File .\install.ps1` |
+| `./restore.sh --dry-run` | `.\restore.ps1 -DryRun` |
+| `RESTORE_LIVE=1 ./restore.sh` | `.\restore.ps1 -Live` |
+| `SNAPSHOT=<id> ./restore.sh` | `.\restore.ps1 -Snapshot <id>` |
+
+Run `restore.ps1` through `powershell -ExecutionPolicy Bypass -File` if Windows blocks scripts.
+
+**Using WSL?** Tools inside WSL keep their data there, so run the Linux steps in WSL for those.
 
 </details>
 
@@ -58,7 +77,7 @@ Paste this into Cursor, Claude Code, Codex or another coding agent:
 ```text
 Set up AI Brain Backup (https://github.com/hrsh1209/ai-brain-backup) on this machine so my AI tool data is backed up daily and can be restored on a new computer.
 
-1. Clone the repo into my home folder. Read its README.md and AGENTS.md first.
+1. Clone the repo into my home folder. Read its README.md and AGENTS.md first. On Windows, use the PowerShell scripts and commands from the README instead of the ones below.
 2. Ask me these questions and wait for my answers:
    - Which existing folder should hold the encrypted backup? Suggest one inside my Google Drive or OneDrive folder if I have it.
    - What time should the daily backup run (24h HH:MM)? Default 02:17.
@@ -84,7 +103,8 @@ Give the installer an existing folder, and it creates an encrypted `ai-brain-bac
 |---|---|
 | Google Drive (macOS) | `~/Google Drive/My Drive/My AI Brain` |
 | OneDrive (macOS) | `~/Library/CloudStorage/OneDrive-<name>/My AI Brain` |
-| OneDrive (from WSL) | `/mnt/c/Users/<you>/OneDrive/My AI Brain` |
+| OneDrive (Windows) | `C:\Users\<you>\OneDrive\My AI Brain` |
+| Google Drive (Windows) | `G:\My Drive\My AI Brain` |
 
 - **Uploads happen after the backup.** `ai-brain-backup` cannot see whether your sync app has finished, so check that yourself now and then.
 - **Keep the folder available offline** (mirrored, not streamed) if you can. Otherwise a restore has to download everything first.
@@ -133,7 +153,7 @@ New backups then skip `~/.ssh`, `~/.claude.json`, the backup's own password and 
 
 - **After a restore** you create new SSH keys, sign in to your tools again, and redo settings kept in the skipped files, such as Claude Code's MCP servers.
 - **This is not a secret scanner.** Keys typed into chats, shell config, `~/.gitconfig` or other tool settings are still backed up. Add more patterns to `~/.config/ai-brain-backup/excludes.txt`.
-- **Older snapshots still contain them.** To remove them there too, run the commands below. This rewrites every snapshot in the backup and cannot be undone. Your sync service may keep deleted files in its trash for a while.
+- **Older snapshots still contain them.** To remove them there too on macOS or Linux, run the commands below. This rewrites every snapshot in the backup and cannot be undone. Your sync service may keep deleted files in its trash for a while.
 
 ```sh
 ( . ~/.config/ai-brain-backup/restic.env
@@ -161,6 +181,37 @@ It keeps existing files and adds one section to `~/.claude/CLAUDE.md`. You can a
 **Different username or OS?** That works. Files go to the new home folder, and Cursor data goes to the right place for that OS. Cursor and Claude name chat folders after project paths, so if a project moved, its old chats may not show up in the app. The `.jsonl` files are still there to read.
 
 **Another laptop's backup?** That works too. Use that backup's folder and **its** password. If several machines share one backup, the newest snapshot is used by default. Pick another with `SNAPSHOT=<id> ./restore.sh`.
+
+Backups work across macOS, Linux and Windows in every direction.
+
+## Search your past chats (MCP)
+
+Optional. A small [MCP](https://modelcontextprotocol.io) server lets your agent search your `~/.ai-knowledge` notes and past Cursor and Claude Code chats, so you can ask *"how did we fix that timeout last month?"*. It needs Python 3.9 or newer and nothing else.
+
+**Cursor:** add this to `~/.cursor/mcp.json` with the full path to your clone:
+
+```json
+{
+  "mcpServers": {
+    "ai-brain": {
+      "command": "python3",
+      "args": ["/full/path/to/ai-brain-backup/mcp/ai_brain_mcp.py"]
+    }
+  }
+}
+```
+
+**Claude Code:**
+
+```sh
+claude mcp add --scope user ai-brain -- python3 /full/path/to/ai-brain-backup/mcp/ai_brain_mcp.py
+```
+
+On Windows, use `python` instead of `python3`.
+
+- It has two tools, `search_brain` and `read_brain`. Both only read note and chat files on this machine, not your backups.
+- **What it finds is sent to the AI model you are using**, including text from other projects. Don't enable it if your work chats must stay separate.
+- Common key formats are replaced with `[redacted]`, but that does not catch every secret.
 
 ## Keep it healthy
 
@@ -191,6 +242,8 @@ These short names need `~/.local/bin` on your `PATH`. Otherwise use `~/.local/bi
 | `AI_BRAIN_KEEP_DAILY` / `_WEEKLY` / `_MONTHLY` | `14` / `8` / `12` | how many snapshots to keep; cleanup runs with Sunday backups |
 
 A failed backup shows a desktop notification where the system allows it. A backup that never starts, for example because the machine is off, cannot alert you, so check `status` too.
+
+Each backup also contains `~/.config/ai-brain-backup/manifest.json`, which records the time, computer name, OS, restic version and which AI tools were found.
 
 ## Troubleshooting
 
@@ -224,17 +277,23 @@ rm ~/.config/systemd/user/ai-brain-backup.{service,timer} ~/.local/bin/ai-brain-
 
 On Linux with cron, run `crontab -e` and delete the lines ending in `# ai-brain-backup`.
 
+```powershell
+# Windows
+Unregister-ScheduledTask -TaskName 'AI Brain Backup'
+Remove-Item "$env:USERPROFILE\.local\bin\ai-brain-backup.cmd", "$env:USERPROFILE\.local\bin\ai-brain-backup.ps1"
+```
+
 Settings and the password stay in `~/.config/ai-brain-backup`. Save the password before you delete that folder.
 
 ## Support
 
-| | macOS | Linux and WSL |
-|---|---|---|
-| Daily job | launchd | systemd user timer, else cron |
-| Cursor data | `~/Library/Application Support/Cursor` | `~/.config/Cursor` |
-| Log | `~/Library/Logs/ai-brain-backup.log` | `~/.local/state/ai-brain-backup/ai-brain-backup.log` |
+| | macOS | Linux and WSL | Windows |
+|---|---|---|---|
+| Daily job | launchd | systemd user timer, else cron | Task Scheduler, while you are signed in |
+| Cursor data | `~/Library/Application Support/Cursor` | `~/.config/Cursor` | `~\AppData\Roaming\Cursor` |
+| Log | `~/Library/Logs/ai-brain-backup.log` | `~/.local/state/ai-brain-backup/ai-brain-backup.log` | same as Linux |
 
-Every change is tested on Ubuntu in CI. macOS is tested by hand. Other Linux distributions should work but are not tested.
+Every change is tested on Ubuntu and Windows in CI. Windows support is new, so please report problems. macOS is tested by hand. Other Linux distributions should work but are not tested.
 
 ## Contributing
 

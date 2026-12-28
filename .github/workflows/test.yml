@@ -23,3 +23,41 @@ jobs:
         run: systemctl --user is-enabled ai-brain-backup.timer || crontab -l | grep ai-brain-backup
       - name: Round trip
         run: PATH="$HOME/.local/bin:$PATH" ./tests/roundtrip.sh
+      - name: MCP server
+        run: python3 tests/mcp_test.py
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install restic
+        shell: pwsh
+        run: choco install restic -y --no-progress
+      - name: Round trip (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\tests\roundtrip.ps1
+      - name: Round trip (PowerShell 7)
+        shell: pwsh
+        run: ./tests/roundtrip.ps1
+      - name: Scheduled task runs a real backup
+        shell: powershell
+        env:
+          AI_BRAIN_SCHEDULE_TIME: "09:00"
+          AI_BRAIN_SCHEDULE_LOGIN: "1"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:AI_BRAIN_DIR = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\my backups").FullName
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\.ai-knowledge" | Out-Null
+          Set-Content "$env:USERPROFILE\.ai-knowledge\note.md" 'hello'
+          .\install.ps1
+          icacls "$env:USERPROFILE\.config\ai-brain-backup\restic-passfile"
+          Start-ScheduledTask -TaskName 'AI Brain Backup'
+          $done = "$env:USERPROFILE\.local\state\ai-brain-backup\last-success"
+          foreach ($i in 1..60) { if (Test-Path $done) { break }; Start-Sleep 2 }
+          Get-ScheduledTaskInfo -TaskName 'AI Brain Backup' | Format-List LastRunTime, LastTaskResult, NextRunTime
+          if (-not (Test-Path $done)) { throw 'the scheduled task did not finish a backup' }
+          & "$env:USERPROFILE\.local\bin\ai-brain-backup.cmd" doctor
+          if ($LASTEXITCODE -ne 0) { throw 'doctor failed' }
+      - name: MCP server
+        shell: pwsh
+        run: python tests/mcp_test.py

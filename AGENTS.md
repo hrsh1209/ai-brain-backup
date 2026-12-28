@@ -19,7 +19,11 @@ Keep this repo **100% generic**: no personal dotfiles, no third-party skills, no
 - `restore.sh` — Safe-by-default test restore to a private temp dir (auto-deleted unless `KEEP=1`). `RESTORE_LIVE=1` restores into `$HOME` across usernames and across macOS ↔ Linux, remapping Cursor's OS-specific data dir and preserving the target machine's `~/.config/ai-brain-backup`.
 - `schedule/` — `com.user.ai-brain-backup.plist` (macOS launchd), `ai-brain-backup.service` + `ai-brain-backup.timer` (Linux systemd user).
 - `tests/roundtrip.sh` — Isolated end-to-end test in throwaway `$HOME` directories (`same-os` + `cross-os`, re-install idempotency, wrong-password rejection). Never touches real `$HOME` or real schedules.
-- `.github/workflows/test.yml` — Ubuntu CI: `shellcheck -S warning`, `./install.sh`, Linux schedule check, `./tests/roundtrip.sh`.
+- `install.ps1`, `restore.ps1`, `backup/ai-brain-backup.ps1`, `backup/paths.windows.txt` — Native Windows versions using Task Scheduler. They share the config layout, `AI_BRAIN_*` names and `ai-brain` tag with the bash scripts, so change both sides together. Keep them ASCII and compatible with Windows PowerShell 5.1.
+- `tests/roundtrip.ps1` — The same end-to-end test for the Windows scripts. Also runs in PowerShell 7 on macOS and Linux.
+- `mcp/ai_brain_mcp.py` — Optional read-only MCP server over stdio. Python 3.9+ standard library only. It must never write files, use the network or read outside the note and chat folders.
+- `tests/mcp_test.py` — MCP server test in a throwaway home.
+- `.github/workflows/test.yml` — Windows CI (PowerShell 5.1 and 7, real scheduled task) and Ubuntu CI: `shellcheck -S warning`, `./install.sh`, Linux schedule check, `./tests/roundtrip.sh`.
 - `knowledge/TEMPLATE-distilled-note.md` — Template for distilling lessons from chats into a user's own private notes repo.
 
 ## Invariants (do not break)
@@ -48,6 +52,12 @@ plutil -lint schedule/com.user.ai-brain-backup.plist
 
 # 4. Isolated end-to-end round-trip test (safe, never touches real $HOME)
 ./tests/roundtrip.sh
+
+# 5. MCP server
+python3 tests/mcp_test.py
+
+# 6. Windows scripts, if PowerShell is installed (CI runs them on real Windows)
+pwsh -NoProfile -File tests/roundtrip.ps1
 ```
 
 ## Contributing guidelines

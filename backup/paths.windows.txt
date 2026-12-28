@@ -1,0 +1,8 @@
+# Windows locations. install.ps1 joins this with paths.common.txt.
+$HOME/AppData/Roaming/Cursor/AgentStores
+$HOME/AppData/Roaming/Cursor/User/settings.json
+$HOME/AppData/Roaming/Cursor/User/keybindings.json
+$HOME/AppData/Roaming/Cursor/User/snippets
+$HOME/AppData/Roaming/GitHub CLI
+$HOME/Documents/PowerShell/Microsoft.PowerShell_profile.ps1
+$HOME/Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1

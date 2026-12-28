@@ -14,6 +14,7 @@ ENV_FILE="${AI_BRAIN_BACKUP_ENV:-$HOME/.config/ai-brain-backup/restic.env}"
 SNAPSHOT="${SNAPSHOT:-latest}"
 MAC_CURSOR="Library/Application Support/Cursor"
 LINUX_CURSOR=".config/Cursor"
+WIN_CURSOR="AppData/Roaming/Cursor"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 [[ -f "$ENV_FILE" ]] || die "missing $ENV_FILE"
@@ -44,6 +45,8 @@ if [[ "$DRY_RUN" == "1" ]]; then
       dest="$HOME/$CURSOR_REL/${rel#"$MAC_CURSOR/"}"
     elif [[ "$rel" == "$LINUX_CURSOR/"* ]]; then
       dest="$HOME/$CURSOR_REL/${rel#"$LINUX_CURSOR/"}"
+    elif [[ "$rel" == "$WIN_CURSOR/"* ]]; then
+      dest="$HOME/$CURSOR_REL/${rel#"$WIN_CURSOR/"}"
     else
       dest="$HOME/$rel"
     fi
@@ -80,13 +83,13 @@ read -r -p "Type RESTORE to confirm: " ans
 # Cursor's data dir differs per OS, so it is restored separately.
 # This machine's own backup config is kept.
 restic restore "$SNAPSHOT:$OLD_HOME" --target "$HOME" \
-  --exclude "/$MAC_CURSOR" --exclude "/$LINUX_CURSOR" --exclude "/.config/ai-brain-backup"
+  --exclude "/$MAC_CURSOR" --exclude "/$LINUX_CURSOR" --exclude "/$WIN_CURSOR" --exclude "/.config/ai-brain-backup"
 
 case "$(uname -s)" in
   Darwin) CURSOR_DEST="$HOME/$MAC_CURSOR" ;;
   *)      CURSOR_DEST="$HOME/$LINUX_CURSOR" ;;
 esac
-for src in "$MAC_CURSOR" "$LINUX_CURSOR"; do
+for src in "$MAC_CURSOR" "$LINUX_CURSOR" "$WIN_CURSOR"; do
   if grep -qxF "$OLD_HOME/$src" <<<"$LISTING"; then
     mkdir -p "$CURSOR_DEST"
     restic restore "$SNAPSHOT:$OLD_HOME/$src" --target "$CURSOR_DEST"
