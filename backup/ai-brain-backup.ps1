@@ -186,11 +186,17 @@ function Test-Backup {
     "Restored files: $($files.Count) (transcripts: $($chats.Count))"
     if ($files.Count -eq 0) { throw 'verify restored 0 files' }
     '==> 3/3 Validating JSONL transcripts'
+    # PowerShell 5.1 does not load the JSON reader by default.
+    if ($PSVersionTable.PSEdition -ne 'Core') { Add-Type -AssemblyName System.Runtime.Serialization }
     $bad = 0
     foreach ($chat in $chats) {
-      foreach ($line in [IO.File]::ReadLines($chat.FullName)) {
-        if ($line.Trim() -and -not (Test-JsonLine $line)) { "WARN: invalid JSONL: $($chat.FullName)"; $bad++; break }
-      }
+      # Close the file even after an error: Windows cannot delete open files.
+      $stream = New-Object IO.StreamReader $chat.FullName, $Utf8
+      try {
+        while ($null -ne ($line = $stream.ReadLine())) {
+          if ($line.Trim() -and -not (Test-JsonLine $line)) { "WARN: invalid JSONL: $($chat.FullName)"; $bad++; break }
+        }
+      } finally { $stream.Dispose() }
     }
     if ($bad) { throw "$bad transcript file(s) failed JSONL validation" }
     "JSONL valid: $($chats.Count) file(s)"

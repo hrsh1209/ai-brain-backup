@@ -80,6 +80,12 @@ function Test-Case([string]$Name, [string]$Cursor) {
   $out = Invoke-As $new "$Src/restore.ps1" @('-DryRun')
   Assert ($out.Contains('6 file(s) would be overwritten, 0 new')) "$Name dry run after: $out"
 
+  # verify must notice a broken transcript
+  Add-File "$old/.cursor/projects/p/bad.jsonl" '{"broken'
+  $out = Invoke-As $old $cli
+  $out = Invoke-As $old $cli @('verify')
+  Assert ($Code -ne 0 -and $out.Contains('WARN: invalid JSONL')) "$Name verify missed a broken transcript: $out"
+
   # Secrets opt-out
   $out = Invoke-As $old "$Src/install.ps1" -Set @{ AI_BRAIN_SKIP_SECRETS = 'maybe' }
   Assert ($Code -ne 0) "$Name bad AI_BRAIN_SKIP_SECRETS accepted"
