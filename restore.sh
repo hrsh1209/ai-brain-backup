@@ -54,7 +54,7 @@ if [[ "$DRY_RUN" == "1" ]]; then
       echo "[NEW]       $dest"
       added=$((added + 1))
     fi
-  done < <(restic ls -l "$SNAPSHOT" | awk '$1 ~ /^-/ { $1=$2=$3=$4=$5=$6=$7=""; sub(/^ +/, ""); print }')
+  done < <(restic ls -l "$SNAPSHOT" | sed -n 's|^-[^/]* /|/|p')  # files only: drop mode, owner, size, time
   echo "DRY RUN: $overwrite file(s) would be overwritten, $added new file(s) would be created. Nothing changed."
   exit 0
 fi

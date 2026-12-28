@@ -37,14 +37,16 @@ run_case() { # name, Cursor dir used by the OLD machine
   HOME="$old" "$old/.local/bin/ai-brain-backup" list | grep "brain" >/dev/null || fail "$1: list"
   HOME="$old" "$old/.local/bin/ai-brain-backup" verify | grep "VERIFY OK" >/dev/null || fail "$1: verify"
   HOME="$old" "$old/.local/bin/ai-brain-backup" doctor | grep "DOCTOR OK" >/dev/null || fail "$1: doctor"
-  HOME="$old" "$SRC/restore.sh" --dry-run | grep "DRY RUN:" >/dev/null || fail "$1: dry-run"
   HOME="$old" "$SRC/restore.sh" | grep "TEST RESTORE OK" >/dev/null || fail "$1: test restore"
 
   if HOME="$new" AI_BRAIN_DIR="$store" AI_BRAIN_PASSWORD=wrong "$SRC/install.sh" >/dev/null 2>&1 </dev/null; then fail "$1: wrong password accepted"; fi
   password="$(cat "$old/.config/ai-brain-backup/restic-passfile")"
   HOME="$new" AI_BRAIN_DIR="$store" AI_BRAIN_PASSWORD="$password" "$SRC/install.sh" >/dev/null </dev/null
   echo "# new machine" >> "$new/.config/ai-brain-backup/paths.txt"
+  HOME="$new" "$SRC/restore.sh" --dry-run | grep "DRY RUN: 0 file(s) would be overwritten, 3 new" >/dev/null || fail "$1: dry-run before restore"
+  [[ ! -e "$new/.cursor/projects" ]] || fail "$1: dry-run wrote files"
   echo RESTORE | HOME="$new" RESTORE_LIVE=1 "$SRC/restore.sh" >/dev/null
+  HOME="$new" "$SRC/restore.sh" --dry-run | grep "DRY RUN: 3 file(s) would be overwritten, 0 new" >/dev/null || fail "$1: dry-run after restore"
   cmp "$old/.cursor/projects/p/a.jsonl" "$new/.cursor/projects/p/a.jsonl" || fail "$1: transcript"
   cmp "$old/.claude/CLAUDE.md" "$new/.claude/CLAUDE.md" || fail "$1: claude"
   cmp "$old/$cursor/User/settings.json" "$new/$NATIVE/User/settings.json" || fail "$1: cursor settings"
