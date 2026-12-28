@@ -7,7 +7,7 @@ Losing your laptop should not mean losing your AI's memory.
 
 Encrypted daily backup and restore for local AI tool data (Cursor, Claude Code, Codex, Gemini CLI, skills and knowledge notes) on macOS and Linux, using [restic](https://restic.net). Set it up once, then check it monthly.
 
-> **Know before you start:** backups include SSH keys and login tokens. They are encrypted before they leave your machine, but anyone with the backup *and* its password can read them. If you lose the password, nobody can recover the backup.
+> **Know before you start:** by default, backups include SSH keys and login tokens. They are encrypted before they leave your machine, but anyone with the backup *and* its password can read them. You can [leave them out](#leave-out-ssh-keys-and-logins). If you lose the password, nobody can recover the backup.
 
 **Contents:** [Set up](#set-up) · [Set up with your AI agent](#set-up-with-your-ai-agent) · [Where to store backups](#where-to-store-backups) · [What is backed up](#what-is-backed-up) · [Restore](#restore-on-a-new-machine) · [Keep it healthy](#keep-it-healthy) · [Troubleshooting](#troubleshooting) · [Upgrade or uninstall](#upgrade-or-uninstall) · [Support](#support)
 
@@ -63,8 +63,9 @@ Set up AI Brain Backup (https://github.com/hrsh1209/ai-brain-backup) on this mac
    - Which existing folder should hold the encrypted backup? Suggest one inside my Google Drive or OneDrive folder if I have it.
    - What time should the daily backup run (24h HH:MM)? Default 02:17.
    - Should it also run at login? Default no.
+   - Should SSH keys and login files be left out of the backup? Default no. Tell me that leaving them out means signing in again after a restore.
    - Should it create ~/.ai-knowledge/ and add rules for Cursor and Claude Code? Default no. Tell me it adds a section to ~/.claude/CLAUDE.md.
-3. If that folder already contains an ai-brain-backup folder, stop and ask me to run ./install.sh myself in a terminal, so I can type its password there. Otherwise run ./install.sh with my answers in AI_BRAIN_DIR, AI_BRAIN_SCHEDULE_TIME, AI_BRAIN_SCHEDULE_LOGIN and AI_BRAIN_SETUP_KNOWLEDGE (use 1 for yes, 0 for no).
+3. If that folder already contains an ai-brain-backup folder, stop and ask me to run ./install.sh myself in a terminal, so I can type its password there. Otherwise run ./install.sh with my answers in AI_BRAIN_DIR, AI_BRAIN_SCHEDULE_TIME, AI_BRAIN_SCHEDULE_LOGIN, AI_BRAIN_SKIP_SECRETS and AI_BRAIN_SETUP_KNOWLEDGE (use 1 for yes, 0 for no).
 4. Run ~/.local/bin/ai-brain-backup, then ./restore.sh. Show me the line that says TEST RESTORE OK.
 5. Run ~/.local/bin/ai-brain-backup doctor. If something fails, explain it and ask before changing anything.
 6. Tell me to save the password from ~/.config/ai-brain-backup/restic-passfile in my password manager. Never print it or ask me to paste it in chat.
@@ -119,6 +120,25 @@ Check your employer's policy before you store work chats anywhere.
 Chats that exist only in a web account, such as claude.ai or ChatGPT, are **not** included. Use their export feature.
 
 To change the list, edit `~/.config/ai-brain-backup/paths.txt`.
+
+### Leave out SSH keys and logins
+
+Answer yes when the installer asks, or run this with your own backup time:
+
+```sh
+AI_BRAIN_SCHEDULE_TIME=02:17 AI_BRAIN_SKIP_SECRETS=1 ./install.sh
+```
+
+New backups then skip `~/.ssh`, `~/.claude.json`, the backup's own password and the known login files of the supported tools ([full list](backup/excludes-secrets.txt)). Your choice is kept when you re-run the installer; `AI_BRAIN_SKIP_SECRETS=0` includes them again.
+
+- **After a restore** you create new SSH keys, sign in to your tools again, and redo settings kept in the skipped files, such as Claude Code's MCP servers.
+- **This is not a secret scanner.** Keys typed into chats, shell config, `~/.gitconfig` or other tool settings are still backed up. Add more patterns to `~/.config/ai-brain-backup/excludes.txt`.
+- **Older snapshots still contain them.** To remove them there too, run the commands below. This rewrites every snapshot in the backup and cannot be undone. Your sync service may keep deleted files in its trash for a while.
+
+```sh
+( . ~/.config/ai-brain-backup/restic.env
+  restic rewrite --forget --exclude-file ~/.config/ai-brain-backup/excludes-secrets.txt && restic prune )
+```
 
 ### Knowledge notes
 

@@ -7,6 +7,8 @@
 #   AI_BRAIN_SCHEDULE_TIME=HH:MM  daily backup time in 24h format (default: 02:17)
 #   AI_BRAIN_SCHEDULE_LOGIN=1   also run at login/boot (default: 0)
 #   AI_BRAIN_SETUP_KNOWLEDGE=1  create ~/.ai-knowledge/ + Cursor/Claude agent rules (default: 0)
+#   AI_BRAIN_SKIP_SECRETS=1     leave SSH keys and known login files out of backups
+#                               (0 = include them; default: keep the current choice, first install: 0)
 #   AI_BRAIN_NO_SCHEDULE=1      skip the daily job
 set -euo pipefail
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,6 +49,29 @@ else
   echo "kept existing paths.txt"
 fi
 [[ -f "$CONF_DIR/excludes.txt" ]] || cp "$SRC_DIR/backup/excludes.txt" "$CONF_DIR/excludes.txt"
+
+# The choice is stored as the presence of excludes-secrets.txt, which the backup script reads.
+setup_secrets() {
+  local file="$CONF_DIR/excludes-secrets.txt" current=0 hint="y/N" skip="${AI_BRAIN_SKIP_SECRETS:-}" ans
+  if [[ -f "$file" ]]; then current=1; hint="Y/n"; fi
+  if [[ -z "$skip" && -t 0 ]]; then
+    read -r -p "Leave SSH keys and login files out of backups? [$hint]: " ans
+    case "$ans" in
+      [Yy]*) skip=1 ;;
+      [Nn]*) skip=0 ;;
+    esac
+  fi
+  skip="${skip:-$current}"
+  case "$skip" in
+    1) cp "$SRC_DIR/backup/excludes-secrets.txt" "$file"
+       echo "SSH keys and login files: left out of new backups" ;;
+    0) rm -f "$file"
+       echo "SSH keys and login files: included (encrypted)" ;;
+    *) echo "ERROR: AI_BRAIN_SKIP_SECRETS must be 0 or 1, not '$skip'"; exit 1 ;;
+  esac
+}
+setup_secrets
+
 # Backup in a folder: create a new repository, or connect to the one already there.
 setup_folder() {
   local dir="${1/#\~/$HOME}" repo pass="$CONF_DIR/restic-passfile" password="${AI_BRAIN_PASSWORD:-}" tmp

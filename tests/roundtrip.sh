@@ -6,7 +6,7 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/ai-brain-test.XXXXXX")"
 WORK="$(cd "$WORK" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
-unset AI_BRAIN_DIR AI_BRAIN_PASSWORD AI_BRAIN_BACKUP_ENV AI_BRAIN_BACKUP_LOG AI_BRAIN_SETUP_KNOWLEDGE SNAPSHOT KEEP RESTORE_LIVE XDG_CONFIG_HOME
+unset AI_BRAIN_DIR AI_BRAIN_PASSWORD AI_BRAIN_BACKUP_ENV AI_BRAIN_BACKUP_LOG AI_BRAIN_SETUP_KNOWLEDGE AI_BRAIN_SKIP_SECRETS SNAPSHOT KEEP RESTORE_LIVE XDG_CONFIG_HOME
 export AI_BRAIN_NO_SCHEDULE=1 AI_BRAIN_NO_NOTIFY=1 RESTIC_CACHE_DIR="$WORK/cache"
 fail() { echo "FAIL: $*"; exit 1; }
 
@@ -56,6 +56,43 @@ run_case() { # name, Cursor dir used by the OLD machine
 
 run_case same-os "$NATIVE"
 run_case cross-os "$FOREIGN"
+
+# Secrets opt-out: known key and login files stay out, everything else is still backed up and restorable.
+shome="$WORK/secrets home"
+mkdir -p "$shome/store" "$shome/.ssh" "$shome/.claude/backups" "$shome/.codex" "$shome/.config/gh"
+for f in .ssh/id_test .claude.json .claude/backups/old .claude/.credentials.json .codex/auth.json .config/gh/hosts.yml; do
+  echo secret > "$shome/$f"
+done
+echo keep > "$shome/.claude/CLAUDE.md"
+echo keep > "$shome/.config/gh/config.yml"
+secrets='/\.ssh(/|$)|/\.claude\.json$|/\.claude/backups|credentials\.json$|auth\.json$|hosts\.yml$|restic-passfile$|restic\.env$'
+snapshot_files() { # restic arguments
+  ( export HOME="$shome"; set -a; # shellcheck disable=SC1091
+    source "$shome/.config/ai-brain-backup/restic.env"; restic "$@" )
+}
+HOME="$shome" AI_BRAIN_DIR="$shome/store" "$SRC/install.sh" >/dev/null </dev/null
+HOME="$shome" "$shome/.local/bin/ai-brain-backup" >/dev/null
+[[ "$(snapshot_files ls latest | grep -cE "$secrets")" -ge 8 ]] || fail "secrets: default should include them"
+if HOME="$shome" AI_BRAIN_SKIP_SECRETS=yes "$SRC/install.sh" >/dev/null 2>&1 </dev/null; then fail "secrets: bad value accepted"; fi
+HOME="$shome" AI_BRAIN_SKIP_SECRETS=1 "$SRC/install.sh" >/dev/null </dev/null
+HOME="$shome" "$SRC/install.sh" >/dev/null </dev/null  # re-install without the option keeps the choice
+HOME="$shome" "$shome/.local/bin/ai-brain-backup" >/dev/null
+listing="$(snapshot_files ls latest)"
+if grep -E "$secrets" <<<"$listing"; then fail "secrets: found in snapshot"; fi
+grep "/.claude/CLAUDE.md" <<<"$listing" >/dev/null || fail "secrets: dropped normal file"
+grep "/.config/gh/config.yml" <<<"$listing" >/dev/null || fail "secrets: dropped gh config"
+HOME="$shome" "$SRC/restore.sh" | grep "TEST RESTORE OK" >/dev/null || fail "secrets: restore"
+HOME="$shome" "$shome/.local/bin/ai-brain-backup" status | grep "left out" >/dev/null || fail "secrets: status"
+# README command that removes them from older snapshots
+snapshot_files rewrite --forget --exclude-file "$shome/.config/ai-brain-backup/excludes-secrets.txt" >/dev/null
+snapshot_files prune >/dev/null
+for id in $(snapshot_files snapshots --json | grep -oE '"short_id":"[0-9a-f]+"' | cut -d'"' -f4); do
+  if snapshot_files ls "$id" | grep -E "$secrets"; then fail "secrets: left in old snapshot $id"; fi
+done
+HOME="$shome" AI_BRAIN_SKIP_SECRETS=0 "$SRC/install.sh" >/dev/null </dev/null
+HOME="$shome" "$shome/.local/bin/ai-brain-backup" >/dev/null
+snapshot_files ls latest | grep "/.ssh/id_test" >/dev/null || fail "secrets: opting back in"
+echo "PASS: skip-secrets"
 
 # Knowledge ruleset option: creates dirs/rules, appends to existing CLAUDE.md once (idempotent).
 khome="$WORK/knowledge-home"

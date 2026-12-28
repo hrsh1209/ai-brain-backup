@@ -11,6 +11,7 @@ id_ed25519*
 *.pem
 *token*
 *secret*
+!backup/excludes-secrets.txt
 
 # Raw chats — encrypted restic only, never git (may contain secrets/client code)
 *.jsonl

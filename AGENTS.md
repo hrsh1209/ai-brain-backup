@@ -14,6 +14,7 @@ Keep this repo **100% generic**: no personal dotfiles, no third-party skills, no
 - `backup/ai-brain-backup.sh` — Daily backup script: expands `$HOME` in `paths.txt`, skips missing paths, runs `restic backup --tag ai-brain`, prunes weekly on Sundays (`14d / 8w / 12m`), touches `~/.local/state/ai-brain-backup/last-success`.
 - `backup/paths.common.txt`, `backup/paths.darwin.txt`, `backup/paths.linux.txt` — Default backup path lists combined by `install.sh`.
 - `backup/excludes.txt` — Global restic exclude patterns.
+- `backup/excludes-secrets.txt` — Known key and login files. Installed only with `AI_BRAIN_SKIP_SECRETS=1`; its presence in `~/.config/ai-brain-backup` is the setting. When adding a tool, add its login files here too.
 - `backup/restic.env.example` — Template for cloud/SFTP backends (B2, Azure, S3, SFTP).
 - `restore.sh` — Safe-by-default test restore to a private temp dir (auto-deleted unless `KEEP=1`). `RESTORE_LIVE=1` restores into `$HOME` across usernames and across macOS ↔ Linux, remapping Cursor's OS-specific data dir and preserving the target machine's `~/.config/ai-brain-backup`.
 - `schedule/` — `com.user.ai-brain-backup.plist` (macOS launchd), `ai-brain-backup.service` + `ai-brain-backup.timer` (Linux systemd user).

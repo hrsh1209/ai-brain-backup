@@ -13,6 +13,7 @@ STATE_DIR="$HOME/.local/state/ai-brain-backup"
 ENV_FILE="${AI_BRAIN_BACKUP_ENV:-$CONF_DIR/restic.env}"
 PATHS_FILE="$CONF_DIR/paths.txt"
 EXCLUDES_FILE="$CONF_DIR/excludes.txt"
+SECRETS_FILE="$CONF_DIR/excludes-secrets.txt"  # present only when secrets are left out
 case "$(uname -s)" in
   Darwin) DEFAULT_LOG="$HOME/Library/Logs/ai-brain-backup.log" ;;
   *)      DEFAULT_LOG="$STATE_DIR/ai-brain-backup.log" ;;
@@ -85,17 +86,27 @@ cmd_run() {
   command -v restic >/dev/null || { log "ERROR: restic not installed (run install.sh)"; exit 1; }
   load_env
 
-  local paths=() p
+  local paths=() p line secrets=""
+  if [[ -f "$SECRETS_FILE" ]]; then
+    while IFS= read -r line; do secrets+="${line/\$HOME/$HOME}"$'\n'; done < "$SECRETS_FILE"
+  fi
   while IFS= read -r p || [[ -n "$p" ]]; do
     [[ -z "$p" || "$p" =~ ^[[:space:]]*# ]] && continue
     p="${p/\$HOME/$HOME}"
+    # restic does not apply excludes to paths named directly, so drop those here.
+    if [[ -n "$secrets" ]] && grep -qxF -- "${p%/}" <<<"$secrets"; then continue; fi
     if [[ -e "$p" ]]; then paths+=("$p"); else log "skip (not present): $p"; fi
   done < "$PATHS_FILE"
   [[ ${#paths[@]} -gt 0 ]] || { log "ERROR: no existing paths to back up"; exit 1; }
 
   write_manifest "${#paths[@]}"
   log "Backing up ${#paths[@]} paths -> $RESTIC_REPOSITORY"
-  restic backup "${paths[@]}" --exclude-file "$EXCLUDES_FILE" --tag ai-brain 2>&1 | tee -a "$LOG_FILE"
+  local excludes=(--exclude-file "$EXCLUDES_FILE")
+  if [[ -f "$SECRETS_FILE" ]]; then
+    excludes+=(--exclude-file "$SECRETS_FILE")
+    log "Leaving out SSH keys and login files"
+  fi
+  restic backup "${paths[@]}" "${excludes[@]}" --tag ai-brain 2>&1 | tee -a "$LOG_FILE"
 
   # Weekly prune (Sunday): configurable via AI_BRAIN_KEEP_DAILY/WEEKLY/MONTHLY
   if [[ "$(date +%u)" == "7" ]]; then
@@ -113,6 +124,8 @@ cmd_run() {
 cmd_status() {
   load_env
   echo "Repository: $RESTIC_REPOSITORY"
+  if [[ -f "$SECRETS_FILE" ]]; then echo "SSH keys and login files: left out of new backups"
+  else echo "SSH keys and login files: included (encrypted)"; fi
   if [[ -f "$STATE_DIR/last-success" ]]; then
     local now mtime age_h
     now="$(date +%s)"
