@@ -50,6 +50,26 @@ For a folder, the installer does everything. For the others, leave the folder pr
 
 A synced folder uploads later, so check that the sync finished. Google Drive has no official Linux client: use another target there, or restic's `rclone:` backend. Follow your employer's policy before storing work chats anywhere.
 
+### Easiest: local backup inside a synced folder (Google Drive / OneDrive)
+
+Point the installer at a folder inside your cloud sync client and backups upload automatically — no cloud buckets, keys, or extra accounts to manage:
+
+1. Install and sign in to your sync client, and make a folder for backups, e.g.:
+   - Google Drive for Desktop: `~/Google Drive/My Drive/My AI Brain`
+   - OneDrive (macOS): `~/Library/CloudStorage/OneDrive-<you>/My AI Brain`
+   - OneDrive (Windows/WSL): `/mnt/c/Users/<you>/OneDrive/My AI Brain`
+   - OneDrive (Linux): `~/OneDrive/My AI Brain`
+2. Run `./install.sh` and enter that folder when prompted. The encrypted repository is created inside it (`ai-brain-backup/`).
+3. Confirm sync is on for the folder, then leave it: every daily backup is uploaded by your sync client.
+
+Notes and caveats:
+
+- Prefer **downloaded/mirrored** mode over streaming-only ("files on demand") for the backup folder. Streaming is fine for one-off reads, but a restore after files have been evicted forces re-downloads, and some sync clients throttle on-demand fetches.
+- Upload is **async**: a backup can succeed locally minutes before it reaches the cloud. Before restoring on a new machine (or trusting a backup before travel), check the sync client shows the folder fully synced — not "uploading" or "paused".
+- If sync is paused/offline at backup time, the local backup still succeeds; it uploads when sync resumes. The gap matters only if the laptop dies in between.
+- The repository is restic-encrypted, so the sync provider only ever sees ciphertext blobs — safe to use a personal account for personal data. Still follow employer policy for work chats, and keep the restic password in a password manager, never in the synced folder.
+- On Linux there is no official Google Drive client, so use OneDrive (`abraunegg/onedrive`), an external disk, or a cloud backend (B2/Azure/S3/SFTP) above.
+
 ## What is backed up
 
 - Cursor transcripts, rules, skills, agent stores, settings and snippets
