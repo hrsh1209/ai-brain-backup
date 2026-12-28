@@ -7,7 +7,7 @@
 	<key>ProgramArguments</key>
 	<array>
 		<string>/bin/bash</string>
-		<string>__HOME__/.local/bin/brain-backup</string>
+		<string>__HOME__/.local/bin/ai-brain-backup</string>
 	</array>
 	<key>StartCalendarInterval</key>
 	<dict>

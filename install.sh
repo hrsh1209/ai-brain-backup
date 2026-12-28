@@ -11,7 +11,7 @@
 set -euo pipefail
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONF_DIR="$HOME/.config/brain-backup"
-BIN="$HOME/.local/bin/brain-backup"
+BIN="$HOME/.local/bin/ai-brain-backup"
 LABEL="com.user.brain-backup"
 export PATH="$HOME/.local/bin:$PATH"
 
@@ -86,6 +86,7 @@ else
 fi
 chmod 600 "$CONF_DIR/restic.env"
 install -m 755 "$SRC_DIR/backup/backup-brain.sh" "$BIN"
+ln -sf ai-brain-backup "$HOME/.local/bin/brain-backup"
 
 parse_schedule() {
   local raw="${BRAIN_SCHEDULE_TIME:-}" login="${BRAIN_SCHEDULE_LOGIN:-}" ans
@@ -145,10 +146,10 @@ schedule_systemd() {
 schedule_cron() {
   local current lines
   current="$(crontab -l 2>/dev/null | grep -v '# brain-backup$' || true)"
-  lines="$SCHED_MIN $SCHED_HOUR * * * PATH=\"\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin\" \"\$HOME/.local/bin/brain-backup\" >/dev/null 2>&1 # brain-backup"
+  lines="$SCHED_MIN $SCHED_HOUR * * * PATH=\"\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin\" \"\$HOME/.local/bin/ai-brain-backup\" >/dev/null 2>&1 # brain-backup"
   if [[ "$SCHED_LOGIN" == "1" ]]; then
     lines="$lines
-@reboot sleep 60 && PATH=\"\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin\" \"\$HOME/.local/bin/brain-backup\" >/dev/null 2>&1 # brain-backup"
+@reboot sleep 60 && PATH=\"\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin\" \"\$HOME/.local/bin/ai-brain-backup\" >/dev/null 2>&1 # brain-backup"
   fi
   printf '%s\n%s\n' "$current" "$lines" | crontab -
   echo "cron: daily $SCHED_TIME (at boot: $SCHED_LOGIN; skipped if machine is off)"
@@ -202,7 +203,7 @@ fi
 cat <<'EOF'
 
 NEXT STEPS
-  Back up now:        ~/.local/bin/brain-backup
+  Back up now:        ~/.local/bin/ai-brain-backup
   Prove it restores:  ./restore.sh
   New computer:       RESTORE_LIVE=1 ./restore.sh
 Cloud storage only: first edit ~/.config/brain-backup/restic.env, then for a new repository run

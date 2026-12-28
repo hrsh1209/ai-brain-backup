@@ -22,7 +22,7 @@ CI runs on Ubuntu. macOS is tested by the maintainer locally. Other distribution
 ```sh
 git clone https://github.com/hrsh1209/ai-brain-backup.git ai-brain-backup && cd ai-brain-backup
 ./install.sh                 # asks for a backup folder, daily time (default 02:17), and optional login run
-~/.local/bin/brain-backup    # first backup
+~/.local/bin/ai-brain-backup    # first backup
 ./restore.sh                 # prove it restores
 ```
 
@@ -108,7 +108,15 @@ If several machines share a repository, `latest` is the newest from any of them.
 
 ## Keep it healthy
 
-- Monthly: `./restore.sh`. An untested backup is not a backup.
+```sh
+~/.local/bin/ai-brain-backup status    # repo, last backup age, latest snapshot
+~/.local/bin/ai-brain-backup list      # all snapshots
+~/.local/bin/ai-brain-backup verify    # restic check + temp restore + JSONL transcript validation
+~/.local/bin/ai-brain-backup doctor    # check restic version, permissions, repo, scheduler
+./restore.sh --dry-run              # preview what live restore would add or overwrite
+```
+
+- Monthly: `~/.local/bin/ai-brain-backup verify` (or `./restore.sh`). An untested backup is not a backup.
 - `~/.local/state/brain-backup/last-success` shows the last good run.
 - `knowledge/` has a template for notes on lasting lessons. Keep your own notes in a private repo.
 - Never commit secrets or raw `.jsonl` transcripts.

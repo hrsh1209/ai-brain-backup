@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # ./restore.sh                  test: restore to a private temp dir, verify, then delete it
+# ./restore.sh --dry-run        preview what a live restore would add or overwrite in $HOME
 # KEEP=1 ./restore.sh           test, but keep the temp dir (contains plaintext SSH keys!)
 # RESTORE_LIVE=1 ./restore.sh   live: restore into $HOME, overwriting matching files
 # SNAPSHOT=<id>                 pick a snapshot (default: latest)
 # Works across usernames and between macOS and Linux. Needs restic >= 0.16.
 set -euo pipefail
+
+DRY_RUN=0
+if [[ "${1:-}" == "--dry-run" ]]; then DRY_RUN=1; fi
 
 ENV_FILE="${BRAIN_BACKUP_ENV:-$HOME/.config/brain-backup/restic.env}"
 SNAPSHOT="${SNAPSHOT:-latest}"
@@ -24,6 +28,36 @@ LISTING="$(restic ls "$SNAPSHOT")"
 OLD_HOME="$(sed -n 's|^\(/.*\)/\.config/brain-backup$|\1|p' <<<"$LISTING" | sed -n 1p)"
 [[ -n "$OLD_HOME" ]] || die "cannot find the original home directory in snapshot $SNAPSHOT"
 echo "Snapshot: $SNAPSHOT (home was $OLD_HOME)"
+
+if [[ "$DRY_RUN" == "1" ]]; then
+  case "$(uname -s)" in
+    Darwin) CURSOR_REL="$MAC_CURSOR" ;;
+    *)      CURSOR_REL="$LINUX_CURSOR" ;;
+  esac
+  overwrite=0
+  added=0
+  while IFS= read -r path; do
+    [[ "$path" == "$OLD_HOME/"* ]] || continue
+    rel="${path#"$OLD_HOME/"}"
+    [[ "$rel" == ".config/brain-backup"* ]] && continue
+    if [[ "$rel" == "$MAC_CURSOR/"* ]]; then
+      dest="$HOME/$CURSOR_REL/${rel#"$MAC_CURSOR/"}"
+    elif [[ "$rel" == "$LINUX_CURSOR/"* ]]; then
+      dest="$HOME/$CURSOR_REL/${rel#"$LINUX_CURSOR/"}"
+    else
+      dest="$HOME/$rel"
+    fi
+    if [[ -f "$dest" ]]; then
+      echo "[OVERWRITE] $dest"
+      overwrite=$((overwrite + 1))
+    elif [[ ! -d "$dest" ]]; then
+      echo "[NEW]       $dest"
+      added=$((added + 1))
+    fi
+  done < <(restic ls -l "$SNAPSHOT" | awk '$1 ~ /^-/ { $1=$2=$3=$4=$5=$6=$7=""; sub(/^ +/, ""); print }')
+  echo "DRY RUN: $overwrite file(s) would be overwritten, $added new file(s) would be created. Nothing changed."
+  exit 0
+fi
 
 if [[ "${RESTORE_LIVE:-0}" != "1" ]]; then
   TARGET="$(mktemp -d "${TMPDIR:-/tmp}/brain-restore.XXXXXX")"

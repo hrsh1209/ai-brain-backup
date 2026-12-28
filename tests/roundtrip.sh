@@ -21,7 +21,7 @@ run_case() { # name, Cursor dir used by the OLD machine
   local old="$WORK/$1/old user" new="$WORK/$1/new" cursor="$2" store="$WORK/$1/My Drive" password
   mkdir -p "$store"
   mkdir -p "$old/.cursor/projects/p" "$old/.claude" "$old/$cursor/User" "$new"
-  echo chat     > "$old/.cursor/projects/p/a.jsonl"
+  echo '{"role":"user","text":"hello"}' > "$old/.cursor/projects/p/a.jsonl"
   echo memory   > "$old/.claude/CLAUDE.md"
   echo settings > "$old/$cursor/User/settings.json"
 
@@ -30,8 +30,13 @@ run_case() { # name, Cursor dir used by the OLD machine
   HOME="$old" "$SRC/install.sh" >/dev/null </dev/null
   grep -qF "\$HOME/$cursor/User/settings.json" "$old/.config/brain-backup/paths.txt" || fail "$1: re-install lost custom path"
 
-  HOME="$old" "$old/.local/bin/brain-backup" >/dev/null
-  HOME="$old" "$SRC/restore.sh" | grep -q "TEST RESTORE OK" || fail "$1: test restore"
+  HOME="$old" "$old/.local/bin/ai-brain-backup" >/dev/null
+  HOME="$old" "$old/.local/bin/ai-brain-backup" status | grep "Last backup:" >/dev/null || fail "$1: status"
+  HOME="$old" "$old/.local/bin/ai-brain-backup" list | grep "brain" >/dev/null || fail "$1: list"
+  HOME="$old" "$old/.local/bin/ai-brain-backup" verify | grep "VERIFY OK" >/dev/null || fail "$1: verify"
+  HOME="$old" "$old/.local/bin/ai-brain-backup" doctor | grep "DOCTOR OK" >/dev/null || fail "$1: doctor"
+  HOME="$old" "$SRC/restore.sh" --dry-run | grep "DRY RUN:" >/dev/null || fail "$1: dry-run"
+  HOME="$old" "$SRC/restore.sh" | grep "TEST RESTORE OK" >/dev/null || fail "$1: test restore"
 
   if HOME="$new" BRAIN_DIR="$store" BRAIN_PASSWORD=wrong "$SRC/install.sh" >/dev/null 2>&1 </dev/null; then fail "$1: wrong password accepted"; fi
   password="$(cat "$old/.config/brain-backup/restic-passfile")"
