@@ -20,7 +20,7 @@ CI runs on Ubuntu. macOS is tested by the maintainer locally. Other distribution
 ## Quick start
 
 ```sh
-git clone https://github.com/hrsh1209/personal-ai-brain.git ai-brain-backup && cd ai-brain-backup
+git clone https://github.com/hrsh1209/ai-brain-backup.git ai-brain-backup && cd ai-brain-backup
 ./install.sh                 # asks for a backup folder, daily time (default 02:17), and optional login run
 ~/.local/bin/brain-backup    # first backup
 ./restore.sh                 # prove it restores
