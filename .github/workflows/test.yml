@@ -1,0 +1,25 @@
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  roundtrip:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Lint
+        if: runner.os == 'Linux'
+        run: shellcheck -S warning install.sh restore.sh backup/backup-brain.sh tests/roundtrip.sh
+      - name: Install tools and schedule
+        run: ./install.sh
+      - name: Check Linux schedule
+        if: runner.os == 'Linux'
+        run: systemctl --user is-enabled brain-backup.timer || crontab -l | grep brain-backup
+      - name: Round trip
+        run: PATH="$HOME/.local/bin:$PATH" ./tests/roundtrip.sh
