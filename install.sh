@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Universal installer: macOS and Linux (including WSL). Safe to re-run.
+#   ./install.sh    installs restic, asks where to store backups, adds a daily job
+# Unattended options:
+#   BRAIN_DIR=/path        existing folder that will hold the encrypted backup
+#   BRAIN_PASSWORD=...     password of a backup that already exists in BRAIN_DIR
+#   BRAIN_NO_SCHEDULE=1    skip the daily job
+set -euo pipefail
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONF_DIR="$HOME/.config/brain-backup"
+BIN="$HOME/.local/bin/brain-backup"
+LABEL="com.user.brain-backup"
+export PATH="$HOME/.local/bin:$PATH"
+
+case "$(uname -s)" in
+  Darwin) OS=darwin ;;
+  Linux)  OS=linux ;;
+  *) echo "ERROR: unsupported OS $(uname -s). On Windows, run inside WSL."; exit 1 ;;
+esac
+
+as_root() { if [[ "$(id -u)" == "0" ]]; then "$@"; else sudo "$@"; fi; }
+pkg_install() {
+  if   command -v brew    >/dev/null; then brew install "$1"
+  elif command -v apt-get >/dev/null; then as_root apt-get update && as_root apt-get install -y "$1"
+  elif command -v dnf     >/dev/null; then as_root dnf install -y "$1"
+  elif command -v pacman  >/dev/null; then as_root pacman -S --needed --noconfirm "$1"
+  elif command -v zypper  >/dev/null; then as_root zypper --non-interactive install "$1"
+  elif command -v apk     >/dev/null; then as_root apk add "$1"
+  else echo "ERROR: no supported package manager. Install $1 manually."; return 1
+  fi
+}
+
+echo "==> Tools ($OS)"
+mkdir -p "$HOME/.local/bin"
+command -v restic >/dev/null || pkg_install restic
+restic version
+
+echo "==> Config ($CONF_DIR)"
+mkdir -p "$CONF_DIR" "$HOME/.local/state/brain-backup"
+chmod 700 "$CONF_DIR"
+if [[ ! -f "$CONF_DIR/paths.txt" ]]; then
+  cat "$SRC_DIR/backup/paths.common.txt" "$SRC_DIR/backup/paths.$OS.txt" > "$CONF_DIR/paths.txt"
+else
+  echo "kept existing paths.txt"
+fi
+[[ -f "$CONF_DIR/excludes.txt" ]] || cp "$SRC_DIR/backup/excludes.txt" "$CONF_DIR/excludes.txt"
+# Backup in a folder: create a new repository, or connect to the one already there.
+setup_folder() {
+  local dir="${1/#\~/$HOME}" repo pass="$CONF_DIR/restic-passfile" password="${BRAIN_PASSWORD:-}" tmp
+  [[ "$dir" == /* && -d "$dir" ]] || { echo "ERROR: not an existing absolute folder: $dir"; return 1; }
+  repo="${dir%/}/ai-brain-backup"
+  tmp="$(mktemp "$CONF_DIR/pass.XXXXXX")"
+  if [[ -f "$repo/config" ]]; then
+    echo "Found an existing backup in $repo"
+    if [[ -z "$password" && -t 0 ]]; then read -r -s -p "Its password: " password; echo; fi
+    printf '%s\n' "$password" > "$tmp"
+    restic -r "$repo" --password-file "$tmp" cat config >/dev/null || { rm -f "$tmp"; echo "ERROR: cannot open the backup"; return 1; }
+  else
+    [[ ! -e "$pass" ]] || { rm -f "$tmp"; echo "ERROR: $pass already exists; move it away first"; return 1; }
+    head -c 32 /dev/urandom | base64 > "$tmp"
+    restic -r "$repo" --password-file "$tmp" init || { rm -f "$tmp"; return 1; }
+    echo
+    echo "IMPORTANT: save the password from $pass"
+    echo "in a password manager now. Without it, this backup cannot be opened."
+  fi
+  mv "$tmp" "$pass"
+  printf 'export RESTIC_REPOSITORY=%q\nexport RESTIC_PASSWORD_FILE=%q\n' "$repo" "$pass" > "$CONF_DIR/restic.env"
+}
+
+if [[ -f "$CONF_DIR/restic.env" ]]; then
+  echo "kept existing restic.env"
+else
+  DIR="${BRAIN_DIR:-}"
+  if [[ -z "$DIR" && -t 0 ]]; then
+    echo "Where should encrypted backups go? Enter a folder on a synced drive or external disk."
+    read -r -p "Folder (leave empty to configure cloud storage by hand): " DIR
+  fi
+  if [[ -n "$DIR" ]]; then setup_folder "$DIR"
+  else
+    cp "$SRC_DIR/backup/restic.env.example" "$CONF_DIR/restic.env"
+    echo "created $CONF_DIR/restic.env: edit it before the first backup"
+  fi
+fi
+chmod 600 "$CONF_DIR/restic.env"
+install -m 755 "$SRC_DIR/backup/backup-brain.sh" "$BIN"
+
+schedule_launchd() {
+  local agents="$HOME/Library/LaunchAgents" uid old name
+  uid="$(id -u)"
+  mkdir -p "$agents" "$HOME/Library/Logs"
+  # Retire jobs from earlier versions that used another label, so backups do not run twice.
+  for old in "$agents"/*.brain-backup.plist; do
+    [[ -e "$old" ]] || continue
+    name="$(basename "$old" .plist)"
+    launchctl bootout "gui/$uid/$name" 2>/dev/null || true
+    [[ "$name" == "$LABEL" ]] || mv "$old" "$old.disabled"
+  done
+  sed "s|__HOME__|$HOME|g" "$SRC_DIR/schedule/$LABEL.plist" > "$agents/$LABEL.plist"
+  launchctl bootstrap "gui/$uid" "$agents/$LABEL.plist"
+  echo "launchd: daily 02:17"
+}
+schedule_systemd() {
+  local units="$HOME/.config/systemd/user"
+  mkdir -p "$units"
+  cp "$SRC_DIR/schedule/brain-backup.service" "$SRC_DIR/schedule/brain-backup.timer" "$units/"
+  systemctl --user daemon-reload
+  systemctl --user enable --now brain-backup.timer
+  echo "systemd: daily 02:17, catches up after downtime"
+  echo "To run while logged out: sudo loginctl enable-linger $(id -un)"
+}
+schedule_cron() {
+  local current
+  current="$(crontab -l 2>/dev/null | grep -v '# brain-backup$' || true)"
+  printf '%s\n17 2 * * * PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$HOME/.local/bin/brain-backup" >/dev/null 2>&1 # brain-backup\n' "$current" | crontab -
+  echo "cron: daily 02:17 (skipped if the machine is off)"
+}
+
+echo "==> Daily job"
+if [[ "${BRAIN_NO_SCHEDULE:-0}" == "1" ]]; then echo "skipped"
+elif [[ "$OS" == darwin ]]; then schedule_launchd
+elif systemctl --user show-environment >/dev/null 2>&1; then schedule_systemd
+elif command -v crontab >/dev/null; then schedule_cron
+else echo "WARNING: no systemd user session or cron. Schedule $BIN yourself."
+fi
+
+cat <<'EOF'
+
+NEXT STEPS
+  Back up now:        ~/.local/bin/brain-backup
+  Prove it restores:  ./restore.sh
+  New computer:       RESTORE_LIVE=1 ./restore.sh
+Cloud storage only: first edit ~/.config/brain-backup/restic.env, then for a new repository run
+  ( . ~/.config/brain-backup/restic.env; restic init )
+EOF

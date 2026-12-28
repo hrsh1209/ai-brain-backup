@@ -1,0 +1,22 @@
+# Secrets — never commit. Password manager only.
+restic.env
+restic-passfile
+*.env
+!restic.env.example
+*_test-repo/
+.restic-test/
+id_rsa*
+id_ed25519*
+*.key
+*.pem
+*token*
+*secret*
+
+# Raw chats — encrypted restic only, never git (may contain secrets/client code)
+*.jsonl
+agent-transcripts/
+
+chezmoi-source/
+
+.DS_Store
+__pycache__/

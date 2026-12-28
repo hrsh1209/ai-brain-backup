@@ -1,0 +1,75 @@
+# AI Brain Backup
+
+Cursor, Claude Code, Codex and similar tools keep chats, memory, skills and settings on your local disk. Lose the laptop, lose all of it. This repo backs it up daily, encrypted, and restores it on a new machine, including from macOS to Linux or back.
+
+## Support
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| Install | Homebrew | apt, dnf, pacman, zypper, apk or Homebrew | WSL only |
+| Daily job | launchd | systemd user timer, else cron | as Linux |
+| Cursor data | `~/Library/Application Support/Cursor` | `~/.config/Cursor` | see below |
+| Log | `~/Library/Logs/brain-backup.log` | `~/.local/state/brain-backup/brain-backup.log` | as Linux |
+
+CI runs on Ubuntu and macOS. Other distributions are supported by the installer but not tested.
+
+**Windows:** WSL covers tools used inside WSL. Cursor for Windows stores its data on the Windows side, so add those `/mnt/c/Users/<you>/...` paths to `paths.txt` yourself. Restore handles only files under your WSL home. Native PowerShell is not supported.
+
+**restic 0.16 or newer** is needed to restore. Ubuntu 22.04 ships an older one: install a current [restic release](https://github.com/restic/restic/releases) first.
+
+## Quick start
+
+```sh
+git clone https://github.com/hrsh1209/personal-ai-brain.git ai-brain-backup && cd ai-brain-backup
+./install.sh                 # asks for a folder, e.g. on a synced drive or external disk
+~/.local/bin/brain-backup    # first backup; daily at 02:17 after that
+./restore.sh                 # prove it restores
+```
+
+**Save the password from `~/.config/brain-backup/restic-passfile` in a password manager.** Without it the backup is unreadable. The copy inside the backup cannot help you.
+
+Your data never goes into this git repo. It goes only to the storage you choose, encrypted first. `install.sh` is safe to re-run and keeps your settings.
+
+## Where to store the backup
+
+For a folder, the installer does everything. For the others, leave the folder prompt empty, edit `~/.config/brain-backup/restic.env`, then run `( . ~/.config/brain-backup/restic.env; restic init )` once.
+
+| Target | `RESTIC_REPOSITORY` |
+|---|---|
+| Synced folder or external disk | set by the installer |
+| Backblaze B2 | `b2:bucket:restic/brain` |
+| Azure Blob | `azure:container:/brain` |
+| S3 compatible | `s3:s3.region.amazonaws.com/bucket/brain` |
+| SFTP (any server or NAS) | `sftp:user@host:/path` |
+
+A synced folder uploads later, so check that the sync finished. Google Drive has no official Linux client: use another target there, or restic's `rclone:` backend. Follow your employer's policy before storing work chats anywhere.
+
+## What is backed up
+
+- Cursor transcripts, rules, skills, agent stores, settings and snippets
+- Claude Code (`~/.claude`, `~/.claude.json`) and shared skills (`~/.agents`)
+- Codex, Gemini CLI, Copilot CLI, Continue, Aider, OpenCode and Windsurf memories, where present
+- `~/.ssh`, `~/.gitconfig`, shell config, `gh` config
+
+Chats held only in a web account, such as claude.ai or ChatGPT, are not included: use their export feature. Backups contain private keys and login tokens, so protect the password.
+
+Edit `~/.config/brain-backup/paths.txt` to change it. The defaults are in `backup/paths.*.txt`.
+
+## Restore on a new machine
+
+1. Get the restic password from your password manager.
+2. Make sure the backup folder has finished syncing, or connect the disk.
+3. Clone this repo, run `./install.sh`, and give the **same** folder and password. For cloud storage, fill `restic.env` with the same values and skip `restic init`.
+4. Run `./restore.sh` to test. The temporary copy is deleted afterwards.
+5. Close Cursor and Claude, then run `RESTORE_LIVE=1 ./restore.sh`. It overwrites matching files in your home.
+
+The username and OS may differ: files go to the new home and Cursor data goes to that OS's location. The transcript files always come back, but Cursor and Claude name project folders after absolute paths. If a project's path changed, its old chats may not appear in the app, though you can still read the `.jsonl` files.
+
+If several machines share a repository, `latest` is the newest from any of them. Choose one with `SNAPSHOT=<id> ./restore.sh`.
+
+## Keep it healthy
+
+- Monthly: `./restore.sh`. An untested backup is not a backup.
+- `~/.local/state/brain-backup/last-success` shows the last good run.
+- `knowledge/` has a template for notes on lasting lessons. Keep your own notes in a private repo.
+- Never commit secrets or raw `.jsonl` transcripts.

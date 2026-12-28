@@ -1,0 +1,8 @@
+# Linux
+$HOME/.config/Cursor/AgentStores
+$HOME/.config/Cursor/User/settings.json
+$HOME/.config/Cursor/User/keybindings.json
+$HOME/.config/Cursor/User/snippets
+# Optional, can be large:
+# $HOME/.config/Cursor/User/globalStorage
+# $HOME/.config/Cursor/User/workspaceStorage

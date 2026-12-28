@@ -1,0 +1,27 @@
+# One path per line. $HOME is expanded by the backup script. Missing paths are skipped.
+# install.sh joins this file with paths.<os>.txt into ~/.config/brain-backup/paths.txt.
+# After that, edit the installed copy: install.sh never overwrites it.
+$HOME/.cursor/projects
+$HOME/.cursor/rules
+$HOME/.cursor/skills-cursor
+$HOME/.claude
+$HOME/.claude.json
+$HOME/.agents
+$HOME/.codex
+$HOME/.gemini
+$HOME/.copilot
+$HOME/.continue
+$HOME/.aider.conf.yml
+$HOME/.config/opencode
+$HOME/.local/share/opencode
+$HOME/.codeium/windsurf/memories
+$HOME/.ssh
+$HOME/.gitconfig
+$HOME/.zshrc
+$HOME/.zprofile
+$HOME/.bashrc
+$HOME/.profile
+$HOME/.config/gh
+$HOME/.config/brain-backup
+# Workspace-specific example:
+# $HOME/Projects/<workspace>/.cursor

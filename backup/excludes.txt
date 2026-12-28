@@ -1,0 +1,7 @@
+**/node_modules/**
+**/.git/**
+**/Cache/**
+**/Caches/**
+**/*.sock
+**/*.tmp
+.DS_Store
