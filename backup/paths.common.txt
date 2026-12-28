@@ -7,6 +7,7 @@ $HOME/.cursor/skills-cursor
 $HOME/.claude
 $HOME/.claude.json
 $HOME/.agents
+$HOME/.ai-knowledge
 $HOME/.codex
 $HOME/.gemini
 $HOME/.copilot

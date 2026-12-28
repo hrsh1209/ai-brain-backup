@@ -54,12 +54,25 @@ A synced folder uploads later, so check that the sync finished. Google Drive has
 
 - Cursor transcripts, rules, skills, agent stores, settings and snippets
 - Claude Code (`~/.claude`, `~/.claude.json`) and shared skills (`~/.agents`)
+- Your knowledge notes in `~/.ai-knowledge` (`notes/`, `decisions/`, `prompts/`) — see below
 - Codex, Gemini CLI, Copilot CLI, Continue, Aider, OpenCode and Windsurf memories, where present
 - `~/.ssh`, `~/.gitconfig`, shell config, `gh` config
 
 Chats held only in a web account, such as claude.ai or ChatGPT, are not included: use their export feature. Backups contain private keys and login tokens, so protect the password.
 
 Edit `~/.config/brain-backup/paths.txt` to change it. The defaults are in `backup/paths.*.txt`.
+
+### Knowledge notes: ~/.ai-knowledge
+
+Tool memory (Cursor agent stores, Claude memory, rules) is written by the tools themselves and is backed up automatically. Distilled knowledge is different: it is only backed up if your agent writes it to a backed-up path.
+
+Give your agent a fixed home for it, `~/.ai-knowledge` (already in the default paths):
+
+- `notes/YYYY-MM-DD-<slug>.md` — problem, decision, reusable lesson, gotchas
+- `decisions/` — why a choice was made, alternatives rejected
+- `prompts/` — reusable prompts
+
+Add a standing rule (e.g. Cursor user rule or `CLAUDE.md`): "After any non-trivial solve, write a short note to `~/.ai-knowledge/notes/`." That turns this into a daily habit. Keep notes in a private repo too if you want version history and search on GitHub — never in this public repo. Project docs committed to your project git repos are recovered by cloning those repos, not by this backup.
 
 ## Restore on a new machine
 
