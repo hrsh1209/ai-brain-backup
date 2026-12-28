@@ -1,4 +1,4 @@
-# Windows installer (PowerShell 5.1 or newer, no admin rights needed). Safe to re-run.
+# Windows installer (PowerShell 5.1 or newer). Safe to re-run.
 #   powershell -ExecutionPolicy Bypass -File .\install.ps1
 # Uses the same AI_BRAIN_* environment variables as install.sh for unattended installs.
 $ErrorActionPreference = 'Stop'
@@ -48,7 +48,7 @@ restic version
 Write-Host "==> Config ($ConfDir)"
 New-Item -ItemType Directory -Force -Path $ConfDir, $BinDir, (Join-Path $UserHome '.local/state/ai-brain-backup') | Out-Null
 if ($OnWindows) {
-  # Only this user and the system may read the password.
+  # Keep other standard users from reading the password (administrators still can).
   $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   icacls $ConfDir /inheritance:r /grant:r "*${sid}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' /q | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "could not protect $ConfDir" }

@@ -31,7 +31,7 @@ The installer gets restic from Homebrew, apt, dnf, pacman, zypper or apk.
 <details>
 <summary><b>Windows (PowerShell)</b></summary>
 
-No admin rights needed. The installer gets restic from winget, Scoop or Chocolatey.
+Run this in a normal PowerShell window. It should not need admin rights, but so far it has only been tested with an administrator account. The installer gets restic from winget, Scoop or Chocolatey.
 
 ```powershell
 git clone https://github.com/hrsh1209/ai-brain-backup.git; cd ai-brain-backup
