@@ -11,7 +11,7 @@ Cursor, Claude Code, Codex and similar tools keep chats, memory, skills and sett
 | Cursor data | `~/Library/Application Support/Cursor` | `~/.config/Cursor` | see below |
 | Log | `~/Library/Logs/brain-backup.log` | `~/.local/state/brain-backup/brain-backup.log` | as Linux |
 
-CI runs on Ubuntu and macOS. Other distributions are supported by the installer but not tested.
+CI runs on Ubuntu. macOS is tested by the maintainer locally. Other distributions are supported by the installer but not tested.
 
 **Windows:** WSL covers tools used inside WSL. Cursor for Windows stores its data on the Windows side, so add those `/mnt/c/Users/<you>/...` paths to `paths.txt` yourself. Restore handles only files under your WSL home. Native PowerShell is not supported.
 
