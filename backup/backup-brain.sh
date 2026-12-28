@@ -177,7 +177,13 @@ cmd_doctor() {
   fi
 
   if [[ -f "$ENV_FILE" ]] && command -v restic >/dev/null; then
-    if ( set -a; source "$ENV_FILE"; set +a; restic cat config >/dev/null 2>&1 ); then
+    if (
+      set -a
+      # shellcheck disable=SC1090
+      source "$ENV_FILE"
+      set +a
+      restic cat config >/dev/null 2>&1
+    ); then
       echo "[OK]   repository reachable and password valid"
     else
       echo "[FAIL] cannot open repository (check restic.env / password / network)"
