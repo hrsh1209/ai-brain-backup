@@ -1,6 +1,6 @@
 # AI Knowledge
 
-Personal knowledge base for AI agents. Backed up daily by ai-brain-backup (`~/.ai-knowledge` is in `~/.config/brain-backup/paths.txt`).
+Personal knowledge base for AI agents. Backed up daily by ai-brain-backup (`~/.ai-knowledge` is in `~/.config/ai-brain-backup/paths.txt`).
 
 ## Layout
 

@@ -10,13 +10,13 @@ Keep this repo **100% generic**: no personal dotfiles, no third-party skills, no
 
 ## Repository layout
 
-- `install.sh` — OS-detecting installer: installs `restic`, writes `~/.config/brain-backup/{paths.txt,excludes.txt,restic.env}` (never overwrites existing user files), installs `~/.local/bin/brain-backup`, and registers a daily job (`launchd` on macOS, `systemd --user` timer or `cron` on Linux) with configurable `BRAIN_SCHEDULE_TIME=HH:MM` (default `02:17`) and `BRAIN_SCHEDULE_LOGIN=1` (optional login/boot run).
-- `backup/backup-brain.sh` — Daily backup script: expands `$HOME` in `paths.txt`, skips missing paths, runs `restic backup --tag brain`, prunes weekly on Sundays (`14d / 8w / 12m`), touches `~/.local/state/brain-backup/last-success`.
+- `install.sh` — OS-detecting installer: installs `restic`, writes `~/.config/ai-brain-backup/{paths.txt,excludes.txt,restic.env}` (never overwrites existing user files), installs `~/.local/bin/ai-brain-backup`, and registers a daily job (`launchd` on macOS, `systemd --user` timer or `cron` on Linux) with configurable `AI_BRAIN_SCHEDULE_TIME=HH:MM` (default `02:17`) and `AI_BRAIN_SCHEDULE_LOGIN=1` (optional login/boot run).
+- `backup/ai-brain-backup.sh` — Daily backup script: expands `$HOME` in `paths.txt`, skips missing paths, runs `restic backup --tag ai-brain`, prunes weekly on Sundays (`14d / 8w / 12m`), touches `~/.local/state/ai-brain-backup/last-success`.
 - `backup/paths.common.txt`, `backup/paths.darwin.txt`, `backup/paths.linux.txt` — Default backup path lists combined by `install.sh`.
 - `backup/excludes.txt` — Global restic exclude patterns.
 - `backup/restic.env.example` — Template for cloud/SFTP backends (B2, Azure, S3, SFTP).
-- `restore.sh` — Safe-by-default test restore to a private temp dir (auto-deleted unless `KEEP=1`). `RESTORE_LIVE=1` restores into `$HOME` across usernames and across macOS ↔ Linux, remapping Cursor's OS-specific data dir and preserving the target machine's `~/.config/brain-backup`.
-- `schedule/` — `com.user.brain-backup.plist` (macOS launchd), `brain-backup.service` + `brain-backup.timer` (Linux systemd user).
+- `restore.sh` — Safe-by-default test restore to a private temp dir (auto-deleted unless `KEEP=1`). `RESTORE_LIVE=1` restores into `$HOME` across usernames and across macOS ↔ Linux, remapping Cursor's OS-specific data dir and preserving the target machine's `~/.config/ai-brain-backup`.
+- `schedule/` — `com.user.ai-brain-backup.plist` (macOS launchd), `ai-brain-backup.service` + `ai-brain-backup.timer` (Linux systemd user).
 - `tests/roundtrip.sh` — Isolated end-to-end test in throwaway `$HOME` directories (`same-os` + `cross-os`, re-install idempotency, wrong-password rejection). Never touches real `$HOME` or real schedules.
 - `.github/workflows/test.yml` — Ubuntu CI: `shellcheck -S warning`, `./install.sh`, Linux schedule check, `./tests/roundtrip.sh`.
 - `knowledge/TEMPLATE-distilled-note.md` — Template for distilling lessons from chats into a user's own private notes repo.
@@ -24,7 +24,7 @@ Keep this repo **100% generic**: no personal dotfiles, no third-party skills, no
 ## Invariants (do not break)
 
 1. **Bash 3.2 compatibility:** macOS ships `/bin/bash` 3.2. Avoid bash 4+ features (`mapfile`, associative arrays, `${var,,}`, `|&`).
-2. **Idempotent `install.sh`:** Re-running `./install.sh` must never overwrite existing `~/.config/brain-backup/restic.env`, `paths.txt`, or `excludes.txt`, and must never create duplicate scheduled jobs.
+2. **Idempotent `install.sh`:** Re-running `./install.sh` must never overwrite existing `~/.config/ai-brain-backup/restic.env`, `paths.txt`, or `excludes.txt`, and must never create duplicate scheduled jobs.
 3. **Safe-by-default `restore.sh`:** Default mode must only restore to a private `mktemp -d` directory and delete it on exit (restored data contains plaintext SSH keys and tokens). Live restore requires `RESTORE_LIVE=1` and typing `RESTORE`.
 4. **Cross-OS & cross-username restore:** `restore.sh` detects the original `$HOME` from the snapshot and remaps Cursor data between `Library/Application Support/Cursor` (macOS) and `.config/Cursor` (Linux). Needs `restic >= 0.16`.
 5. **No secrets or PII:** Never commit real credentials, passfiles, private keys, or personal/company identifiers.
@@ -35,15 +35,15 @@ Run all applicable checks:
 
 ```sh
 # 1. Syntax check (with macOS /bin/bash if on Mac)
-for f in install.sh restore.sh backup/backup-brain.sh tests/roundtrip.sh; do
+for f in install.sh restore.sh backup/ai-brain-backup.sh tests/roundtrip.sh; do
   bash -n "$f"
 done
 
 # 2. ShellCheck (runs in CI on Ubuntu)
-shellcheck -S warning install.sh restore.sh backup/backup-brain.sh tests/roundtrip.sh
+shellcheck -S warning install.sh restore.sh backup/ai-brain-backup.sh tests/roundtrip.sh
 
 # 3. macOS plist validation (if on Mac)
-plutil -lint schedule/com.user.brain-backup.plist
+plutil -lint schedule/com.user.ai-brain-backup.plist
 
 # 4. Isolated end-to-end round-trip test (safe, never touches real $HOME)
 ./tests/roundtrip.sh

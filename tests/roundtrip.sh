@@ -3,11 +3,11 @@
 # Never touches the real $HOME or the real schedule. Needs restic on PATH.
 set -euo pipefail
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/brain-test.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/ai-brain-test.XXXXXX")"
 WORK="$(cd "$WORK" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
-unset BRAIN_DIR BRAIN_PASSWORD BRAIN_BACKUP_ENV BRAIN_BACKUP_LOG BRAIN_SETUP_KNOWLEDGE SNAPSHOT KEEP RESTORE_LIVE XDG_CONFIG_HOME
-export BRAIN_NO_SCHEDULE=1 RESTIC_CACHE_DIR="$WORK/cache"
+unset AI_BRAIN_DIR AI_BRAIN_PASSWORD AI_BRAIN_BACKUP_ENV AI_BRAIN_BACKUP_LOG AI_BRAIN_SETUP_KNOWLEDGE SNAPSHOT KEEP RESTORE_LIVE XDG_CONFIG_HOME
+export AI_BRAIN_NO_SCHEDULE=1 AI_BRAIN_NO_NOTIFY=1 RESTIC_CACHE_DIR="$WORK/cache"
 fail() { echo "FAIL: $*"; exit 1; }
 
 MAC="Library/Application Support/Cursor"
@@ -25,12 +25,14 @@ run_case() { # name, Cursor dir used by the OLD machine
   echo memory   > "$old/.claude/CLAUDE.md"
   echo settings > "$old/$cursor/User/settings.json"
 
-  HOME="$old" BRAIN_DIR="$store" "$SRC/install.sh" >/dev/null </dev/null
-  echo "\$HOME/$cursor/User/settings.json" >> "$old/.config/brain-backup/paths.txt"
+  HOME="$old" AI_BRAIN_DIR="$store" "$SRC/install.sh" >/dev/null </dev/null
+  echo "\$HOME/$cursor/User/settings.json" >> "$old/.config/ai-brain-backup/paths.txt"
   HOME="$old" "$SRC/install.sh" >/dev/null </dev/null
-  grep -qF "\$HOME/$cursor/User/settings.json" "$old/.config/brain-backup/paths.txt" || fail "$1: re-install lost custom path"
+  grep -qF "\$HOME/$cursor/User/settings.json" "$old/.config/ai-brain-backup/paths.txt" || fail "$1: re-install lost custom path"
 
   HOME="$old" "$old/.local/bin/ai-brain-backup" >/dev/null
+  [[ -f "$old/.config/ai-brain-backup/manifest.json" ]] || fail "$1: manifest missing"
+  grep -q '"schema": 1' "$old/.config/ai-brain-backup/manifest.json" || fail "$1: manifest invalid"
   HOME="$old" "$old/.local/bin/ai-brain-backup" status | grep "Last backup:" >/dev/null || fail "$1: status"
   HOME="$old" "$old/.local/bin/ai-brain-backup" list | grep "brain" >/dev/null || fail "$1: list"
   HOME="$old" "$old/.local/bin/ai-brain-backup" verify | grep "VERIFY OK" >/dev/null || fail "$1: verify"
@@ -38,15 +40,15 @@ run_case() { # name, Cursor dir used by the OLD machine
   HOME="$old" "$SRC/restore.sh" --dry-run | grep "DRY RUN:" >/dev/null || fail "$1: dry-run"
   HOME="$old" "$SRC/restore.sh" | grep "TEST RESTORE OK" >/dev/null || fail "$1: test restore"
 
-  if HOME="$new" BRAIN_DIR="$store" BRAIN_PASSWORD=wrong "$SRC/install.sh" >/dev/null 2>&1 </dev/null; then fail "$1: wrong password accepted"; fi
-  password="$(cat "$old/.config/brain-backup/restic-passfile")"
-  HOME="$new" BRAIN_DIR="$store" BRAIN_PASSWORD="$password" "$SRC/install.sh" >/dev/null </dev/null
-  echo "# new machine" >> "$new/.config/brain-backup/paths.txt"
+  if HOME="$new" AI_BRAIN_DIR="$store" AI_BRAIN_PASSWORD=wrong "$SRC/install.sh" >/dev/null 2>&1 </dev/null; then fail "$1: wrong password accepted"; fi
+  password="$(cat "$old/.config/ai-brain-backup/restic-passfile")"
+  HOME="$new" AI_BRAIN_DIR="$store" AI_BRAIN_PASSWORD="$password" "$SRC/install.sh" >/dev/null </dev/null
+  echo "# new machine" >> "$new/.config/ai-brain-backup/paths.txt"
   echo RESTORE | HOME="$new" RESTORE_LIVE=1 "$SRC/restore.sh" >/dev/null
   cmp "$old/.cursor/projects/p/a.jsonl" "$new/.cursor/projects/p/a.jsonl" || fail "$1: transcript"
   cmp "$old/.claude/CLAUDE.md" "$new/.claude/CLAUDE.md" || fail "$1: claude"
   cmp "$old/$cursor/User/settings.json" "$new/$NATIVE/User/settings.json" || fail "$1: cursor settings"
-  grep -q "# new machine" "$new/.config/brain-backup/paths.txt" || fail "$1: overwrote new machine config"
+  grep -q "# new machine" "$new/.config/ai-brain-backup/paths.txt" || fail "$1: overwrote new machine config"
   echo "PASS: $1"
 }
 
@@ -57,12 +59,12 @@ run_case cross-os "$FOREIGN"
 khome="$WORK/knowledge-home"
 mkdir -p "$khome/.claude"
 echo "# Existing" > "$khome/.claude/CLAUDE.md"
-HOME="$khome" BRAIN_SETUP_KNOWLEDGE=1 "$SRC/install.sh" >/dev/null </dev/null
+HOME="$khome" AI_BRAIN_SETUP_KNOWLEDGE=1 "$SRC/install.sh" >/dev/null </dev/null
 [[ -d "$khome/.ai-knowledge/notes" && -f "$khome/.ai-knowledge/README.md" ]] || fail "knowledge dir missing"
 [[ -f "$khome/.cursor/rules/ai-knowledge.mdc" ]] || fail "cursor rule missing"
 grep -qF "# Existing" "$khome/.claude/CLAUDE.md" || fail "existing CLAUDE.md clobbered"
 grep -qF ".ai-knowledge" "$khome/.claude/CLAUDE.md" || fail "CLAUDE.md not updated"
-HOME="$khome" BRAIN_SETUP_KNOWLEDGE=1 "$SRC/install.sh" >/dev/null </dev/null
+HOME="$khome" AI_BRAIN_SETUP_KNOWLEDGE=1 "$SRC/install.sh" >/dev/null </dev/null
 [[ "$(grep -c '## AI Knowledge' "$khome/.claude/CLAUDE.md")" == "1" ]] || fail "CLAUDE.md duplicated on re-run"
 echo "PASS: knowledge-ruleset"
 echo "ALL PASS ($(uname -s))"

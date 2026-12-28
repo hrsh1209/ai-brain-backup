@@ -9,7 +9,7 @@ Cursor, Claude Code, Codex and similar tools keep chats, memory, skills and sett
 | Install | Homebrew | apt, dnf, pacman, zypper, apk or Homebrew | WSL only |
 | Daily job | launchd | systemd user timer, else cron | as Linux |
 | Cursor data | `~/Library/Application Support/Cursor` | `~/.config/Cursor` | see below |
-| Log | `~/Library/Logs/brain-backup.log` | `~/.local/state/brain-backup/brain-backup.log` | as Linux |
+| Log | `~/Library/Logs/ai-brain-backup.log` | `~/.local/state/ai-brain-backup/ai-brain-backup.log` | as Linux |
 
 CI runs on Ubuntu. macOS is tested by the maintainer locally. Other distributions are supported by the installer but not tested.
 
@@ -28,17 +28,17 @@ git clone https://github.com/hrsh1209/ai-brain-backup.git ai-brain-backup && cd 
 
 To set or change the schedule non-interactively (re-running `./install.sh` keeps your backup config):
 ```sh
-BRAIN_SCHEDULE_TIME=09:00 BRAIN_SCHEDULE_LOGIN=1 ./install.sh
+AI_BRAIN_SCHEDULE_TIME=09:00 AI_BRAIN_SCHEDULE_LOGIN=1 ./install.sh
 ```
-Backup on **logoff/shutdown** is intentionally not supported: macOS and Linux kill background jobs and drop network during logout, which can leave stale restic locks. Use a daytime schedule (e.g. `09:00`) plus `BRAIN_SCHEDULE_LOGIN=1` instead.
+Backup on **logoff/shutdown** is intentionally not supported: macOS and Linux kill background jobs and drop network during logout, which can leave stale restic locks. Use a daytime schedule (e.g. `09:00`) plus `AI_BRAIN_SCHEDULE_LOGIN=1` instead.
 
-**Save the password from `~/.config/brain-backup/restic-passfile` in a password manager.** Without it the backup is unreadable. The copy inside the backup cannot help you.
+**Save the password from `~/.config/ai-brain-backup/restic-passfile` in a password manager.** Without it the backup is unreadable. The copy inside the backup cannot help you.
 
 Your data never goes into this git repo. It goes only to the storage you choose, encrypted first. `install.sh` is safe to re-run and keeps your settings.
 
 ## Where to store the backup
 
-For a folder, the installer does everything. For the others, leave the folder prompt empty, edit `~/.config/brain-backup/restic.env`, then run `( . ~/.config/brain-backup/restic.env; restic init )` once.
+For a folder, the installer does everything. For the others, leave the folder prompt empty, edit `~/.config/ai-brain-backup/restic.env`, then run `( . ~/.config/ai-brain-backup/restic.env; restic init )` once.
 
 | Target | `RESTIC_REPOSITORY` |
 |---|---|
@@ -80,7 +80,7 @@ Notes and caveats:
 
 Chats held only in a web account, such as claude.ai or ChatGPT, are not included: use their export feature. Backups contain private keys and login tokens, so protect the password.
 
-Edit `~/.config/brain-backup/paths.txt` to change it. The defaults are in `backup/paths.*.txt`.
+Edit `~/.config/ai-brain-backup/paths.txt` to change it. The defaults are in `backup/paths.*.txt`.
 
 ### Knowledge notes: ~/.ai-knowledge
 
@@ -92,7 +92,7 @@ Give your agent a fixed home for it, `~/.ai-knowledge` (already in the default p
 - `decisions/` — why a choice was made, alternatives rejected
 - `prompts/` — reusable prompts
 
-Add a standing rule (e.g. Cursor user rule or `CLAUDE.md`): "After any non-trivial solve, write a short note to `~/.ai-knowledge/notes/`." The installer can set this up for you (opt-in prompt, or run `BRAIN_SETUP_KNOWLEDGE=1 ./install.sh`) — it creates `~/.ai-knowledge/`, installs `~/.cursor/rules/ai-knowledge.mdc`, and appends to `~/.claude/CLAUDE.md` without overwriting existing files. Keep notes in a private repo too if you want version history and search on GitHub — never in this public repo. Project docs committed to your project git repos are recovered by cloning those repos, not by this backup.
+Add a standing rule (e.g. Cursor user rule or `CLAUDE.md`): "After any non-trivial solve, write a short note to `~/.ai-knowledge/notes/`." The installer can set this up for you (opt-in prompt, or run `AI_BRAIN_SETUP_KNOWLEDGE=1 ./install.sh`) — it creates `~/.ai-knowledge/`, installs `~/.cursor/rules/ai-knowledge.mdc`, and appends to `~/.claude/CLAUDE.md` without overwriting existing files. Keep notes in a private repo too if you want version history and search on GitHub — never in this public repo. Project docs committed to your project git repos are recovered by cloning those repos, not by this backup.
 
 ## Restore on a new machine
 
@@ -117,6 +117,9 @@ If several machines share a repository, `latest` is the newest from any of them.
 ```
 
 - Monthly: `~/.local/bin/ai-brain-backup verify` (or `./restore.sh`). An untested backup is not a backup.
-- `~/.local/state/brain-backup/last-success` shows the last good run.
+- **Failure alerts:** on backup failure, a desktop notification fires (`osascript` on macOS, `notify-send` on Linux). Set `AI_BRAIN_NOTIFY_WEBHOOK` in `restic.env` for Slack or Discord alerts (set `AI_BRAIN_NO_NOTIFY=1` to silence).
+- **Retention:** Sunday prune keeps 14 daily / 8 weekly / 12 monthly snapshots by default. Override with `AI_BRAIN_KEEP_DAILY`, `AI_BRAIN_KEEP_WEEKLY`, `AI_BRAIN_KEEP_MONTHLY` in `restic.env`.
+- **Manifest:** every backup records `~/.config/ai-brain-backup/manifest.json` (timestamp, host, OS, arch, restic version) inside the snapshot.
+- `~/.local/state/ai-brain-backup/last-success` shows the last good run.
 - `knowledge/` has a template for notes on lasting lessons. Keep your own notes in a private repo.
 - Never commit secrets or raw `.jsonl` transcripts.

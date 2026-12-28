@@ -1,5 +1,5 @@
 # One path per line. $HOME is expanded by the backup script. Missing paths are skipped.
-# install.sh joins this file with paths.<os>.txt into ~/.config/brain-backup/paths.txt.
+# install.sh joins this file with paths.<os>.txt into ~/.config/ai-brain-backup/paths.txt.
 # After that, edit the installed copy: install.sh never overwrites it.
 $HOME/.cursor/projects
 $HOME/.cursor/rules
@@ -23,6 +23,6 @@ $HOME/.zprofile
 $HOME/.bashrc
 $HOME/.profile
 $HOME/.config/gh
-$HOME/.config/brain-backup
+$HOME/.config/ai-brain-backup
 # Workspace-specific example:
 # $HOME/Projects/<workspace>/.cursor

@@ -1,29 +1,68 @@
 #!/usr/bin/env bash
 # AI Brain Backup CLI (macOS + Linux).
-#   brain-backup [run]   run encrypted backup (default, used by scheduler)
-#   brain-backup status  show last backup time, age, repo, snapshot count
-#   brain-backup list    list snapshots
-#   brain-backup verify  check repo integrity + temp restore + JSONL validation
-#   brain-backup doctor  diagnose restic, config permissions, repo, scheduler
-#   brain-backup help    show usage
+#   ai-brain-backup [run]   run encrypted backup (default, used by scheduler)
+#   ai-brain-backup status  show last backup time, age, repo, snapshot count
+#   ai-brain-backup list    list snapshots
+#   ai-brain-backup verify  check repo integrity + temp restore + JSONL validation
+#   ai-brain-backup doctor  diagnose restic, config permissions, repo, scheduler
+#   ai-brain-backup help    show usage
 set -euo pipefail
 
-CONF_DIR="$HOME/.config/brain-backup"
-STATE_DIR="$HOME/.local/state/brain-backup"
-ENV_FILE="${BRAIN_BACKUP_ENV:-$CONF_DIR/restic.env}"
+CONF_DIR="$HOME/.config/ai-brain-backup"
+STATE_DIR="$HOME/.local/state/ai-brain-backup"
+ENV_FILE="${AI_BRAIN_BACKUP_ENV:-$CONF_DIR/restic.env}"
 PATHS_FILE="$CONF_DIR/paths.txt"
 EXCLUDES_FILE="$CONF_DIR/excludes.txt"
 case "$(uname -s)" in
-  Darwin) DEFAULT_LOG="$HOME/Library/Logs/brain-backup.log" ;;
-  *)      DEFAULT_LOG="$STATE_DIR/brain-backup.log" ;;
+  Darwin) DEFAULT_LOG="$HOME/Library/Logs/ai-brain-backup.log" ;;
+  *)      DEFAULT_LOG="$STATE_DIR/ai-brain-backup.log" ;;
 esac
-LOG_FILE="${BRAIN_BACKUP_LOG:-$DEFAULT_LOG}"
+LOG_FILE="${AI_BRAIN_BACKUP_LOG:-$DEFAULT_LOG}"
 
 log() {
   mkdir -p "$STATE_DIR" "$(dirname "$LOG_FILE")"
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"
 }
 die() { echo "ERROR: $*" >&2; exit 1; }
+
+notify_failure() {
+  local msg="$1"
+  [[ "${AI_BRAIN_NO_NOTIFY:-0}" == "1" ]] && return 0
+  case "$(uname -s)" in
+    Darwin)
+      command -v osascript >/dev/null && \
+        osascript -e "display notification \"$msg\" with title \"AI Brain Backup Failed\"" >/dev/null 2>&1 || true
+      ;;
+    *)
+      if command -v notify-send >/dev/null && [[ -n "${DISPLAY:-}${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+        notify-send "AI Brain Backup Failed" "$msg" >/dev/null 2>&1 || true
+      fi
+      ;;
+  esac
+  if [[ -n "${AI_BRAIN_NOTIFY_WEBHOOK:-}" ]] && command -v curl >/dev/null; then
+    local host payload
+    host="$(hostname -s 2>/dev/null || hostname)"
+    payload="{\"text\":\"[ai-brain-backup] FAILED on ${host}: ${msg}\",\"content\":\"[ai-brain-backup] FAILED on ${host}: ${msg}\"}"
+    curl -fsS -m 10 -X POST -H 'Content-Type: application/json' -d "$payload" "$AI_BRAIN_NOTIFY_WEBHOOK" >/dev/null 2>&1 || true
+  fi
+}
+
+write_manifest() {
+  local count="$1" ver host
+  ver="$(restic version | awk '{print $2}')"
+  host="$(hostname -s 2>/dev/null || hostname)"
+  cat > "$CONF_DIR/manifest.json" <<EOF
+{
+  "schema": 1,
+  "timestamp": "$(date -u '+%Y-%m-%dT%H:%M:%SZ')",
+  "hostname": "$host",
+  "os": "$(uname -s)",
+  "arch": "$(uname -m)",
+  "restic_version": "$ver",
+  "paths_count": $count
+}
+EOF
+}
 
 load_env() {
   [[ -f "$ENV_FILE" ]] || die "missing $ENV_FILE (run install.sh)"
@@ -39,6 +78,8 @@ load_env() {
 
 cmd_run() {
   mkdir -p "$STATE_DIR" "$(dirname "$LOG_FILE")"
+  local backup_ok=0
+  trap '[[ "${backup_ok:-0}" == "1" ]] || notify_failure "Backup failed (check $LOG_FILE)"' EXIT
   [[ -f "$ENV_FILE" ]] || { log "ERROR: missing $ENV_FILE (run install.sh)"; exit 1; }
   [[ -f "$PATHS_FILE" && -f "$EXCLUDES_FILE" ]] || { log "ERROR: missing paths/excludes in $CONF_DIR (run install.sh)"; exit 1; }
   command -v restic >/dev/null || { log "ERROR: restic not installed (run install.sh)"; exit 1; }
@@ -52,15 +93,19 @@ cmd_run() {
   done < "$PATHS_FILE"
   [[ ${#paths[@]} -gt 0 ]] || { log "ERROR: no existing paths to back up"; exit 1; }
 
+  write_manifest "${#paths[@]}"
   log "Backing up ${#paths[@]} paths -> $RESTIC_REPOSITORY"
-  restic backup "${paths[@]}" --exclude-file "$EXCLUDES_FILE" --tag brain 2>&1 | tee -a "$LOG_FILE"
+  restic backup "${paths[@]}" --exclude-file "$EXCLUDES_FILE" --tag ai-brain 2>&1 | tee -a "$LOG_FILE"
 
-  # Weekly prune (Sunday): keep daily 14 / weekly 8 / monthly 12
+  # Weekly prune (Sunday): configurable via AI_BRAIN_KEEP_DAILY/WEEKLY/MONTHLY
   if [[ "$(date +%u)" == "7" ]]; then
-    log "Weekly prune..."
-    restic forget --tag brain --keep-daily 14 --keep-weekly 8 --keep-monthly 12 --prune 2>&1 | tee -a "$LOG_FILE"
+    local kd="${AI_BRAIN_KEEP_DAILY:-14}" kw="${AI_BRAIN_KEEP_WEEKLY:-8}" km="${AI_BRAIN_KEEP_MONTHLY:-12}"
+    log "Weekly prune (daily=$kd weekly=$kw monthly=$km)..."
+    restic forget --tag ai-brain --keep-daily "$kd" --keep-weekly "$kw" --keep-monthly "$km" --prune 2>&1 | tee -a "$LOG_FILE"
   fi
 
+  backup_ok=1
+  trap - EXIT
   touch "$STATE_DIR/last-success"
   log "OK backup complete."
 }
@@ -85,12 +130,12 @@ cmd_status() {
     echo "Last backup: never (no $STATE_DIR/last-success)"
   fi
   echo "Latest snapshot:"
-  restic snapshots --tag brain --latest 1
+  restic snapshots --tag ai-brain --latest 1
 }
 
 cmd_list() {
   load_env
-  restic snapshots --tag brain
+  restic snapshots --tag ai-brain
 }
 
 cmd_verify() {
@@ -101,10 +146,10 @@ cmd_verify() {
   echo "==> 2/3 Test-restoring latest snapshot to private temp dir"
   local listing old_home target files jsonl_count bad_jsonl=0 f
   listing="$(restic ls latest)"
-  old_home="$(sed -n 's|^\(/.*\)/\.config/brain-backup$|\1|p' <<<"$listing" | sed -n 1p)"
+  old_home="$(sed -n 's|^\(/.*\)/\.config/ai-brain-backup$|\1|p' <<<"$listing" | sed -n 1p)"
   [[ -n "$old_home" ]] || die "cannot locate home directory in latest snapshot"
 
-  target="$(mktemp -d "${TMPDIR:-/tmp}/brain-verify.XXXXXX")"
+  target="$(mktemp -d "${TMPDIR:-/tmp}/ai-brain-verify.XXXXXX")"
   trap 'rm -rf "${target:-}"' EXIT
   restic restore "latest:$old_home" --target "$target" >/dev/null
 
@@ -211,16 +256,16 @@ cmd_doctor() {
 
   case "$(uname -s)" in
     Darwin)
-      if launchctl list 2>/dev/null | grep -q 'brain-backup'; then
+      if launchctl list 2>/dev/null | grep -q 'ai-brain-backup'; then
         echo "[OK]   launchd job loaded"
       else
         echo "[WARN] launchd job not loaded (run ./install.sh)"
       fi
       ;;
     *)
-      if systemctl --user is-enabled brain-backup.timer >/dev/null 2>&1; then
+      if systemctl --user is-enabled ai-brain-backup.timer >/dev/null 2>&1; then
         echo "[OK]   systemd user timer enabled"
-      elif crontab -l 2>/dev/null | grep -q 'brain-backup'; then
+      elif crontab -l 2>/dev/null | grep -q 'ai-brain-backup'; then
         echo "[OK]   cron job installed"
       else
         echo "[WARN] no daily schedule found (run ./install.sh)"

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.user.brain-backup</string>
+	<string>com.user.ai-brain-backup</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>/bin/bash</string>
@@ -21,7 +21,7 @@
 	<key>StandardOutPath</key>
 	<string>/dev/null</string>
 	<key>StandardErrorPath</key>
-	<string>__HOME__/Library/Logs/brain-backup.stderr.log</string>
+	<string>__HOME__/Library/Logs/ai-brain-backup.stderr.log</string>
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>

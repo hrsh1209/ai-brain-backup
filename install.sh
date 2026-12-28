@@ -2,17 +2,17 @@
 # Universal installer: macOS and Linux (including WSL). Safe to re-run.
 #   ./install.sh    installs restic, asks where to store backups, adds a daily job
 # Unattended options:
-#   BRAIN_DIR=/path          existing folder that will hold the encrypted backup
-#   BRAIN_PASSWORD=...       password of a backup that already exists in BRAIN_DIR
-#   BRAIN_SCHEDULE_TIME=HH:MM  daily backup time in 24h format (default: 02:17)
-#   BRAIN_SCHEDULE_LOGIN=1   also run at login/boot (default: 0)
-#   BRAIN_SETUP_KNOWLEDGE=1  create ~/.ai-knowledge/ + Cursor/Claude agent rules (default: 0)
-#   BRAIN_NO_SCHEDULE=1      skip the daily job
+#   AI_BRAIN_DIR=/path          existing folder that will hold the encrypted backup
+#   AI_BRAIN_PASSWORD=...       password of a backup that already exists in AI_BRAIN_DIR
+#   AI_BRAIN_SCHEDULE_TIME=HH:MM  daily backup time in 24h format (default: 02:17)
+#   AI_BRAIN_SCHEDULE_LOGIN=1   also run at login/boot (default: 0)
+#   AI_BRAIN_SETUP_KNOWLEDGE=1  create ~/.ai-knowledge/ + Cursor/Claude agent rules (default: 0)
+#   AI_BRAIN_NO_SCHEDULE=1      skip the daily job
 set -euo pipefail
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONF_DIR="$HOME/.config/brain-backup"
+CONF_DIR="$HOME/.config/ai-brain-backup"
 BIN="$HOME/.local/bin/ai-brain-backup"
-LABEL="com.user.brain-backup"
+LABEL="com.user.ai-brain-backup"
 export PATH="$HOME/.local/bin:$PATH"
 
 case "$(uname -s)" in
@@ -39,7 +39,7 @@ command -v restic >/dev/null || pkg_install restic
 restic version
 
 echo "==> Config ($CONF_DIR)"
-mkdir -p "$CONF_DIR" "$HOME/.local/state/brain-backup"
+mkdir -p "$CONF_DIR" "$HOME/.local/state/ai-brain-backup"
 chmod 700 "$CONF_DIR"
 if [[ ! -f "$CONF_DIR/paths.txt" ]]; then
   cat "$SRC_DIR/backup/paths.common.txt" "$SRC_DIR/backup/paths.$OS.txt" > "$CONF_DIR/paths.txt"
@@ -49,7 +49,7 @@ fi
 [[ -f "$CONF_DIR/excludes.txt" ]] || cp "$SRC_DIR/backup/excludes.txt" "$CONF_DIR/excludes.txt"
 # Backup in a folder: create a new repository, or connect to the one already there.
 setup_folder() {
-  local dir="${1/#\~/$HOME}" repo pass="$CONF_DIR/restic-passfile" password="${BRAIN_PASSWORD:-}" tmp
+  local dir="${1/#\~/$HOME}" repo pass="$CONF_DIR/restic-passfile" password="${AI_BRAIN_PASSWORD:-}" tmp
   [[ "$dir" == /* && -d "$dir" ]] || { echo "ERROR: not an existing absolute folder: $dir"; return 1; }
   repo="${dir%/}/ai-brain-backup"
   tmp="$(mktemp "$CONF_DIR/pass.XXXXXX")"
@@ -73,7 +73,7 @@ setup_folder() {
 if [[ -f "$CONF_DIR/restic.env" ]]; then
   echo "kept existing restic.env"
 else
-  DIR="${BRAIN_DIR:-}"
+  DIR="${AI_BRAIN_DIR:-}"
   if [[ -z "$DIR" && -t 0 ]]; then
     echo "Where should encrypted backups go? Enter a folder on a synced drive or external disk."
     read -r -p "Folder (leave empty to configure cloud storage by hand): " DIR
@@ -85,11 +85,10 @@ else
   fi
 fi
 chmod 600 "$CONF_DIR/restic.env"
-install -m 755 "$SRC_DIR/backup/backup-brain.sh" "$BIN"
-ln -sf ai-brain-backup "$HOME/.local/bin/brain-backup"
+install -m 755 "$SRC_DIR/backup/ai-brain-backup.sh" "$BIN"
 
 parse_schedule() {
-  local raw="${BRAIN_SCHEDULE_TIME:-}" login="${BRAIN_SCHEDULE_LOGIN:-}" ans
+  local raw="${AI_BRAIN_SCHEDULE_TIME:-}" login="${AI_BRAIN_SCHEDULE_LOGIN:-}" ans
   if [[ -z "$raw" && -t 0 ]]; then
     read -r -p "Daily backup time (HH:MM, 24h) [02:17]: " raw
   fi
@@ -113,7 +112,7 @@ schedule_launchd() {
   [[ "$SCHED_LOGIN" == "1" ]] && run_at_load="true"
   mkdir -p "$agents" "$HOME/Library/Logs"
   # Retire jobs from earlier versions that used another label, so backups do not run twice.
-  for old in "$agents"/*.brain-backup.plist; do
+  for old in "$agents"/*.ai-brain-backup.plist; do
     [[ -e "$old" ]] || continue
     name="$(basename "$old" .plist)"
     launchctl bootout "gui/$uid/$name" 2>/dev/null || true
@@ -131,32 +130,32 @@ schedule_launchd() {
 schedule_systemd() {
   local units="$HOME/.config/systemd/user"
   mkdir -p "$units"
-  cp "$SRC_DIR/schedule/brain-backup.service" "$units/"
-  sed "s|02:17:00|${SCHED_TIME}:00|" "$SRC_DIR/schedule/brain-backup.timer" > "$units/brain-backup.timer"
+  cp "$SRC_DIR/schedule/ai-brain-backup.service" "$units/"
+  sed "s|02:17:00|${SCHED_TIME}:00|" "$SRC_DIR/schedule/ai-brain-backup.timer" > "$units/ai-brain-backup.timer"
   if [[ "$SCHED_LOGIN" == "1" ]]; then
     awk '/^Persistent=true$/ { print; print "OnStartupSec=2min"; next } { print }' \
-      "$units/brain-backup.timer" > "$units/brain-backup.timer.tmp"
-    mv "$units/brain-backup.timer.tmp" "$units/brain-backup.timer"
+      "$units/ai-brain-backup.timer" > "$units/ai-brain-backup.timer.tmp"
+    mv "$units/ai-brain-backup.timer.tmp" "$units/ai-brain-backup.timer"
   fi
   systemctl --user daemon-reload
-  systemctl --user enable --now brain-backup.timer
+  systemctl --user enable --now ai-brain-backup.timer
   echo "systemd: daily $SCHED_TIME, catches up after downtime (at login: $SCHED_LOGIN)"
   echo "To run while logged out: sudo loginctl enable-linger $(id -un)"
 }
 schedule_cron() {
   local current lines
-  current="$(crontab -l 2>/dev/null | grep -v '# brain-backup$' || true)"
-  lines="$SCHED_MIN $SCHED_HOUR * * * PATH=\"\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin\" \"\$HOME/.local/bin/ai-brain-backup\" >/dev/null 2>&1 # brain-backup"
+  current="$(crontab -l 2>/dev/null | grep -v '# ai-brain-backup$' || true)"
+  lines="$SCHED_MIN $SCHED_HOUR * * * PATH=\"\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin\" \"\$HOME/.local/bin/ai-brain-backup\" >/dev/null 2>&1 # ai-brain-backup"
   if [[ "$SCHED_LOGIN" == "1" ]]; then
     lines="$lines
-@reboot sleep 60 && PATH=\"\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin\" \"\$HOME/.local/bin/ai-brain-backup\" >/dev/null 2>&1 # brain-backup"
+@reboot sleep 60 && PATH=\"\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin\" \"\$HOME/.local/bin/ai-brain-backup\" >/dev/null 2>&1 # ai-brain-backup"
   fi
   printf '%s\n%s\n' "$current" "$lines" | crontab -
   echo "cron: daily $SCHED_TIME (at boot: $SCHED_LOGIN; skipped if machine is off)"
 }
 
 echo "==> Daily job"
-if [[ "${BRAIN_NO_SCHEDULE:-0}" == "1" ]]; then
+if [[ "${AI_BRAIN_NO_SCHEDULE:-0}" == "1" ]]; then
   echo "skipped"
 else
   parse_schedule
@@ -190,7 +189,7 @@ setup_knowledge() {
   fi
 }
 
-SETUP_KNOWLEDGE="${BRAIN_SETUP_KNOWLEDGE:-}"
+SETUP_KNOWLEDGE="${AI_BRAIN_SETUP_KNOWLEDGE:-}"
 if [[ -z "$SETUP_KNOWLEDGE" && -t 0 ]]; then
   read -r -p "Set up ~/.ai-knowledge/ and agent rules (Cursor + Claude Code)? [y/N]: " ans
   [[ "$ans" =~ ^[Yy]$ ]] && SETUP_KNOWLEDGE=1 || SETUP_KNOWLEDGE=0
@@ -206,6 +205,6 @@ NEXT STEPS
   Back up now:        ~/.local/bin/ai-brain-backup
   Prove it restores:  ./restore.sh
   New computer:       RESTORE_LIVE=1 ./restore.sh
-Cloud storage only: first edit ~/.config/brain-backup/restic.env, then for a new repository run
-  ( . ~/.config/brain-backup/restic.env; restic init )
+Cloud storage only: first edit ~/.config/ai-brain-backup/restic.env, then for a new repository run
+  ( . ~/.config/ai-brain-backup/restic.env; restic init )
 EOF

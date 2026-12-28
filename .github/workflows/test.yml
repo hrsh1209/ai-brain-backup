@@ -15,11 +15,11 @@ jobs:
       - uses: actions/checkout@v5
       - name: Lint
         if: runner.os == 'Linux'
-        run: shellcheck -S warning install.sh restore.sh backup/backup-brain.sh tests/roundtrip.sh
+        run: shellcheck -S warning install.sh restore.sh backup/ai-brain-backup.sh tests/roundtrip.sh
       - name: Install tools and schedule
         run: ./install.sh
       - name: Check Linux schedule
         if: runner.os == 'Linux'
-        run: systemctl --user is-enabled brain-backup.timer || crontab -l | grep brain-backup
+        run: systemctl --user is-enabled ai-brain-backup.timer || crontab -l | grep ai-brain-backup
       - name: Round trip
         run: PATH="$HOME/.local/bin:$PATH" ./tests/roundtrip.sh

@@ -10,7 +10,7 @@ set -euo pipefail
 DRY_RUN=0
 if [[ "${1:-}" == "--dry-run" ]]; then DRY_RUN=1; fi
 
-ENV_FILE="${BRAIN_BACKUP_ENV:-$HOME/.config/brain-backup/restic.env}"
+ENV_FILE="${AI_BRAIN_BACKUP_ENV:-$HOME/.config/ai-brain-backup/restic.env}"
 SNAPSHOT="${SNAPSHOT:-latest}"
 MAC_CURSOR="Library/Application Support/Cursor"
 LINUX_CURSOR=".config/Cursor"
@@ -23,9 +23,9 @@ set -a
 source "$ENV_FILE"
 set +a
 
-# Every snapshot contains <old home>/.config/brain-backup, which reveals the old home.
+# Every snapshot contains <old home>/.config/ai-brain-backup, which reveals the old home.
 LISTING="$(restic ls "$SNAPSHOT")"
-OLD_HOME="$(sed -n 's|^\(/.*\)/\.config/brain-backup$|\1|p' <<<"$LISTING" | sed -n 1p)"
+OLD_HOME="$(sed -n 's|^\(/.*\)/\.config/ai-brain-backup$|\1|p' <<<"$LISTING" | sed -n 1p)"
 [[ -n "$OLD_HOME" ]] || die "cannot find the original home directory in snapshot $SNAPSHOT"
 echo "Snapshot: $SNAPSHOT (home was $OLD_HOME)"
 
@@ -39,7 +39,7 @@ if [[ "$DRY_RUN" == "1" ]]; then
   while IFS= read -r path; do
     [[ "$path" == "$OLD_HOME/"* ]] || continue
     rel="${path#"$OLD_HOME/"}"
-    [[ "$rel" == ".config/brain-backup"* ]] && continue
+    [[ "$rel" == ".config/ai-brain-backup"* ]] && continue
     if [[ "$rel" == "$MAC_CURSOR/"* ]]; then
       dest="$HOME/$CURSOR_REL/${rel#"$MAC_CURSOR/"}"
     elif [[ "$rel" == "$LINUX_CURSOR/"* ]]; then
@@ -60,7 +60,7 @@ if [[ "$DRY_RUN" == "1" ]]; then
 fi
 
 if [[ "${RESTORE_LIVE:-0}" != "1" ]]; then
-  TARGET="$(mktemp -d "${TMPDIR:-/tmp}/brain-restore.XXXXXX")"
+  TARGET="$(mktemp -d "${TMPDIR:-/tmp}/ai-brain-restore.XXXXXX")"
   [[ "${KEEP:-0}" == "1" ]] || trap 'rm -rf "$TARGET"' EXIT
   restic restore "$SNAPSHOT:$OLD_HOME" --target "$TARGET"
   FILES="$(find "$TARGET" -type f | wc -l | tr -d ' ')"
@@ -80,7 +80,7 @@ read -r -p "Type RESTORE to confirm: " ans
 # Cursor's data dir differs per OS, so it is restored separately.
 # This machine's own backup config is kept.
 restic restore "$SNAPSHOT:$OLD_HOME" --target "$HOME" \
-  --exclude "/$MAC_CURSOR" --exclude "/$LINUX_CURSOR" --exclude "/.config/brain-backup"
+  --exclude "/$MAC_CURSOR" --exclude "/$LINUX_CURSOR" --exclude "/.config/ai-brain-backup"
 
 case "$(uname -s)" in
   Darwin) CURSOR_DEST="$HOME/$MAC_CURSOR" ;;
