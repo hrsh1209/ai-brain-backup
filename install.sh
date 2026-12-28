@@ -6,6 +6,7 @@
 #   BRAIN_PASSWORD=...       password of a backup that already exists in BRAIN_DIR
 #   BRAIN_SCHEDULE_TIME=HH:MM  daily backup time in 24h format (default: 02:17)
 #   BRAIN_SCHEDULE_LOGIN=1   also run at login/boot (default: 0)
+#   BRAIN_SETUP_KNOWLEDGE=1  create ~/.ai-knowledge/ + Cursor/Claude agent rules (default: 0)
 #   BRAIN_NO_SCHEDULE=1      skip the daily job
 set -euo pipefail
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -163,6 +164,39 @@ else
   elif command -v crontab >/dev/null; then schedule_cron
   else echo "WARNING: no systemd user session or cron. Schedule $BIN yourself."
   fi
+fi
+
+setup_knowledge() {
+  mkdir -p "$HOME/.ai-knowledge/notes" "$HOME/.ai-knowledge/decisions" "$HOME/.ai-knowledge/prompts" \
+    "$HOME/.cursor/rules" "$HOME/.claude"
+  [[ -f "$HOME/.ai-knowledge/README.md" ]] \
+    || cp "$SRC_DIR/knowledge/README.template.md" "$HOME/.ai-knowledge/README.md"
+  if [[ ! -f "$HOME/.cursor/rules/ai-knowledge.mdc" ]]; then
+    cp "$SRC_DIR/knowledge/ai-knowledge.mdc" "$HOME/.cursor/rules/ai-knowledge.mdc"
+    echo "installed Cursor rule: ~/.cursor/rules/ai-knowledge.mdc"
+  else
+    echo "kept existing ~/.cursor/rules/ai-knowledge.mdc"
+  fi
+  if [[ ! -f "$HOME/.claude/CLAUDE.md" ]] || ! grep -qF ".ai-knowledge" "$HOME/.claude/CLAUDE.md"; then
+    {
+      [[ -s "$HOME/.claude/CLAUDE.md" ]] && printf '\n'
+      printf '%s\n' "## AI Knowledge" "" \
+        "- After any non-trivial solve (bug fix, design decision, infra change, hard-won lesson), write a short note to \`~/.ai-knowledge/notes/YYYY-MM-DD-<slug>.md\` (problem, decision/fix, reusable lesson, gotchas). Use \`~/.ai-knowledge/decisions/\` for architecture choices. Never store secrets, tokens, or raw transcripts there."
+    } >> "$HOME/.claude/CLAUDE.md"
+    echo "updated Claude rule: ~/.claude/CLAUDE.md"
+  else
+    echo "kept existing ~/.claude/CLAUDE.md (.ai-knowledge already configured)"
+  fi
+}
+
+SETUP_KNOWLEDGE="${BRAIN_SETUP_KNOWLEDGE:-}"
+if [[ -z "$SETUP_KNOWLEDGE" && -t 0 ]]; then
+  read -r -p "Set up ~/.ai-knowledge/ and agent rules (Cursor + Claude Code)? [y/N]: " ans
+  [[ "$ans" =~ ^[Yy]$ ]] && SETUP_KNOWLEDGE=1 || SETUP_KNOWLEDGE=0
+fi
+if [[ "${SETUP_KNOWLEDGE:-0}" == "1" ]]; then
+  echo "==> AI Knowledge ruleset"
+  setup_knowledge
 fi
 
 cat <<'EOF'

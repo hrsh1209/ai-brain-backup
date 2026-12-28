@@ -1,0 +1,5 @@
+---
+description: Distill learnings into ~/.ai-knowledge
+alwaysApply: true
+---
+After any non-trivial solve (bug fix, design decision, infra change, hard-won lesson), write a short note to `~/.ai-knowledge/notes/YYYY-MM-DD-<slug>.md` with: problem, decision/fix, reusable lesson, gotchas. For architecture choices use `~/.ai-knowledge/decisions/` instead. This folder is backed up daily; chat transcripts alone are hard to search later. Do not put secrets, tokens, or raw transcripts there.

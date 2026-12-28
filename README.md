@@ -92,7 +92,7 @@ Give your agent a fixed home for it, `~/.ai-knowledge` (already in the default p
 - `decisions/` — why a choice was made, alternatives rejected
 - `prompts/` — reusable prompts
 
-Add a standing rule (e.g. Cursor user rule or `CLAUDE.md`): "After any non-trivial solve, write a short note to `~/.ai-knowledge/notes/`." That turns this into a daily habit. Keep notes in a private repo too if you want version history and search on GitHub — never in this public repo. Project docs committed to your project git repos are recovered by cloning those repos, not by this backup.
+Add a standing rule (e.g. Cursor user rule or `CLAUDE.md`): "After any non-trivial solve, write a short note to `~/.ai-knowledge/notes/`." The installer can set this up for you (opt-in prompt, or run `BRAIN_SETUP_KNOWLEDGE=1 ./install.sh`) — it creates `~/.ai-knowledge/`, installs `~/.cursor/rules/ai-knowledge.mdc`, and appends to `~/.claude/CLAUDE.md` without overwriting existing files. Keep notes in a private repo too if you want version history and search on GitHub — never in this public repo. Project docs committed to your project git repos are recovered by cloning those repos, not by this backup.
 
 ## Restore on a new machine
 

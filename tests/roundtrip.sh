@@ -6,7 +6,7 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/brain-test.XXXXXX")"
 WORK="$(cd "$WORK" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
-unset BRAIN_DIR BRAIN_PASSWORD BRAIN_BACKUP_ENV BRAIN_BACKUP_LOG SNAPSHOT KEEP RESTORE_LIVE XDG_CONFIG_HOME
+unset BRAIN_DIR BRAIN_PASSWORD BRAIN_BACKUP_ENV BRAIN_BACKUP_LOG BRAIN_SETUP_KNOWLEDGE SNAPSHOT KEEP RESTORE_LIVE XDG_CONFIG_HOME
 export BRAIN_NO_SCHEDULE=1 RESTIC_CACHE_DIR="$WORK/cache"
 fail() { echo "FAIL: $*"; exit 1; }
 
@@ -48,4 +48,16 @@ run_case() { # name, Cursor dir used by the OLD machine
 run_case same-os "$NATIVE"
 run_case cross-os "$FOREIGN"
 
+# Knowledge ruleset option: creates dirs/rules, appends to existing CLAUDE.md once (idempotent).
+khome="$WORK/knowledge-home"
+mkdir -p "$khome/.claude"
+echo "# Existing" > "$khome/.claude/CLAUDE.md"
+HOME="$khome" BRAIN_SETUP_KNOWLEDGE=1 "$SRC/install.sh" >/dev/null </dev/null
+[[ -d "$khome/.ai-knowledge/notes" && -f "$khome/.ai-knowledge/README.md" ]] || fail "knowledge dir missing"
+[[ -f "$khome/.cursor/rules/ai-knowledge.mdc" ]] || fail "cursor rule missing"
+grep -qF "# Existing" "$khome/.claude/CLAUDE.md" || fail "existing CLAUDE.md clobbered"
+grep -qF ".ai-knowledge" "$khome/.claude/CLAUDE.md" || fail "CLAUDE.md not updated"
+HOME="$khome" BRAIN_SETUP_KNOWLEDGE=1 "$SRC/install.sh" >/dev/null </dev/null
+[[ "$(grep -c '## AI Knowledge' "$khome/.claude/CLAUDE.md")" == "1" ]] || fail "CLAUDE.md duplicated on re-run"
+echo "PASS: knowledge-ruleset"
 echo "ALL PASS ($(uname -s))"
