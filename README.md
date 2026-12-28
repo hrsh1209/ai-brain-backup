@@ -21,10 +21,16 @@ CI runs on Ubuntu. macOS is tested by the maintainer locally. Other distribution
 
 ```sh
 git clone https://github.com/hrsh1209/personal-ai-brain.git ai-brain-backup && cd ai-brain-backup
-./install.sh                 # asks for a folder, e.g. on a synced drive or external disk
-~/.local/bin/brain-backup    # first backup; daily at 02:17 after that
+./install.sh                 # asks for a backup folder, daily time (default 02:17), and optional login run
+~/.local/bin/brain-backup    # first backup
 ./restore.sh                 # prove it restores
 ```
+
+To set or change the schedule non-interactively (re-running `./install.sh` keeps your backup config):
+```sh
+BRAIN_SCHEDULE_TIME=09:00 BRAIN_SCHEDULE_LOGIN=1 ./install.sh
+```
+Backup on **logoff/shutdown** is intentionally not supported: macOS and Linux kill background jobs and drop network during logout, which can leave stale restic locks. Use a daytime schedule (e.g. `09:00`) plus `BRAIN_SCHEDULE_LOGIN=1` instead.
 
 **Save the password from `~/.config/brain-backup/restic-passfile` in a password manager.** Without it the backup is unreadable. The copy inside the backup cannot help you.
 

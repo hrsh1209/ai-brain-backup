@@ -2,9 +2,11 @@
 # Universal installer: macOS and Linux (including WSL). Safe to re-run.
 #   ./install.sh    installs restic, asks where to store backups, adds a daily job
 # Unattended options:
-#   BRAIN_DIR=/path        existing folder that will hold the encrypted backup
-#   BRAIN_PASSWORD=...     password of a backup that already exists in BRAIN_DIR
-#   BRAIN_NO_SCHEDULE=1    skip the daily job
+#   BRAIN_DIR=/path          existing folder that will hold the encrypted backup
+#   BRAIN_PASSWORD=...       password of a backup that already exists in BRAIN_DIR
+#   BRAIN_SCHEDULE_TIME=HH:MM  daily backup time in 24h format (default: 02:17)
+#   BRAIN_SCHEDULE_LOGIN=1   also run at login/boot (default: 0)
+#   BRAIN_NO_SCHEDULE=1      skip the daily job
 set -euo pipefail
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONF_DIR="$HOME/.config/brain-backup"
@@ -84,9 +86,29 @@ fi
 chmod 600 "$CONF_DIR/restic.env"
 install -m 755 "$SRC_DIR/backup/backup-brain.sh" "$BIN"
 
+parse_schedule() {
+  local raw="${BRAIN_SCHEDULE_TIME:-}" login="${BRAIN_SCHEDULE_LOGIN:-}" ans
+  if [[ -z "$raw" && -t 0 ]]; then
+    read -r -p "Daily backup time (HH:MM, 24h) [02:17]: " raw
+  fi
+  raw="${raw:-02:17}"
+  [[ "$raw" =~ ^([01][0-9]|2[0-3]):([0-5][0-9])$ ]] \
+    || { echo "ERROR: invalid time '$raw' (use HH:MM, 00:00-23:59)"; exit 1; }
+  SCHED_TIME="$raw"
+  SCHED_HOUR=$((10#${BASH_REMATCH[1]}))
+  SCHED_MIN=$((10#${BASH_REMATCH[2]}))
+
+  if [[ -z "$login" && -t 0 ]]; then
+    read -r -p "Also run backup at login? [y/N]: " ans
+    [[ "$ans" =~ ^[Yy]$ ]] && login=1 || login=0
+  fi
+  SCHED_LOGIN="${login:-0}"
+}
+
 schedule_launchd() {
-  local agents="$HOME/Library/LaunchAgents" uid old name
+  local agents="$HOME/Library/LaunchAgents" uid old name run_at_load="false"
   uid="$(id -u)"
+  [[ "$SCHED_LOGIN" == "1" ]] && run_at_load="true"
   mkdir -p "$agents" "$HOME/Library/Logs"
   # Retire jobs from earlier versions that used another label, so backups do not run twice.
   for old in "$agents"/*.brain-backup.plist; do
@@ -95,32 +117,52 @@ schedule_launchd() {
     launchctl bootout "gui/$uid/$name" 2>/dev/null || true
     [[ "$name" == "$LABEL" ]] || mv "$old" "$old.disabled"
   done
-  sed "s|__HOME__|$HOME|g" "$SRC_DIR/schedule/$LABEL.plist" > "$agents/$LABEL.plist"
+  sed \
+    -e "s|__HOME__|$HOME|g" \
+    -e "s|<integer>2</integer>|<integer>$SCHED_HOUR</integer>|" \
+    -e "s|<integer>17</integer>|<integer>$SCHED_MIN</integer>|" \
+    -e "s|<false/>|<$run_at_load/>|" \
+    "$SRC_DIR/schedule/$LABEL.plist" > "$agents/$LABEL.plist"
   launchctl bootstrap "gui/$uid" "$agents/$LABEL.plist"
-  echo "launchd: daily 02:17"
+  echo "launchd: daily $SCHED_TIME (at login: $run_at_load)"
 }
 schedule_systemd() {
   local units="$HOME/.config/systemd/user"
   mkdir -p "$units"
-  cp "$SRC_DIR/schedule/brain-backup.service" "$SRC_DIR/schedule/brain-backup.timer" "$units/"
+  cp "$SRC_DIR/schedule/brain-backup.service" "$units/"
+  sed "s|02:17:00|${SCHED_TIME}:00|" "$SRC_DIR/schedule/brain-backup.timer" > "$units/brain-backup.timer"
+  if [[ "$SCHED_LOGIN" == "1" ]]; then
+    awk '/^Persistent=true$/ { print; print "OnStartupSec=2min"; next } { print }' \
+      "$units/brain-backup.timer" > "$units/brain-backup.timer.tmp"
+    mv "$units/brain-backup.timer.tmp" "$units/brain-backup.timer"
+  fi
   systemctl --user daemon-reload
   systemctl --user enable --now brain-backup.timer
-  echo "systemd: daily 02:17, catches up after downtime"
+  echo "systemd: daily $SCHED_TIME, catches up after downtime (at login: $SCHED_LOGIN)"
   echo "To run while logged out: sudo loginctl enable-linger $(id -un)"
 }
 schedule_cron() {
-  local current
+  local current lines
   current="$(crontab -l 2>/dev/null | grep -v '# brain-backup$' || true)"
-  printf '%s\n17 2 * * * PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$HOME/.local/bin/brain-backup" >/dev/null 2>&1 # brain-backup\n' "$current" | crontab -
-  echo "cron: daily 02:17 (skipped if the machine is off)"
+  lines="$SCHED_MIN $SCHED_HOUR * * * PATH=\"\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin\" \"\$HOME/.local/bin/brain-backup\" >/dev/null 2>&1 # brain-backup"
+  if [[ "$SCHED_LOGIN" == "1" ]]; then
+    lines="$lines
+@reboot sleep 60 && PATH=\"\$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin\" \"\$HOME/.local/bin/brain-backup\" >/dev/null 2>&1 # brain-backup"
+  fi
+  printf '%s\n%s\n' "$current" "$lines" | crontab -
+  echo "cron: daily $SCHED_TIME (at boot: $SCHED_LOGIN; skipped if machine is off)"
 }
 
 echo "==> Daily job"
-if [[ "${BRAIN_NO_SCHEDULE:-0}" == "1" ]]; then echo "skipped"
-elif [[ "$OS" == darwin ]]; then schedule_launchd
-elif systemctl --user show-environment >/dev/null 2>&1; then schedule_systemd
-elif command -v crontab >/dev/null; then schedule_cron
-else echo "WARNING: no systemd user session or cron. Schedule $BIN yourself."
+if [[ "${BRAIN_NO_SCHEDULE:-0}" == "1" ]]; then
+  echo "skipped"
+else
+  parse_schedule
+  if [[ "$OS" == darwin ]]; then schedule_launchd
+  elif systemctl --user show-environment >/dev/null 2>&1; then schedule_systemd
+  elif command -v crontab >/dev/null; then schedule_cron
+  else echo "WARNING: no systemd user session or cron. Schedule $BIN yourself."
+  fi
 fi
 
 cat <<'EOF'
