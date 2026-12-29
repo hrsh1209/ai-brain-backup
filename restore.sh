@@ -16,6 +16,13 @@ MAC_CURSOR="Library/Application Support/Cursor"
 LINUX_CURSOR=".config/Cursor"
 WIN_CURSOR="AppData/Roaming/Cursor"
 die() { echo "ERROR: $*" >&2; exit 1; }
+has_python() { python3 -c 'import sqlite3, sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; }
+CURSOR_TOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backup/cursor_chats.py"
+case "$(uname -s)" in
+  Darwin) CURSOR_DEST="$HOME/$MAC_CURSOR" ;;
+  *)      CURSOR_DEST="$HOME/$LINUX_CURSOR" ;;
+esac
+CURSOR_DB="$CURSOR_DEST/User/globalStorage/state.vscdb"
 
 [[ -f "$ENV_FILE" ]] || die "missing $ENV_FILE"
 command -v restic >/dev/null || die "restic not installed"
@@ -30,17 +37,22 @@ OLD_HOME="$(sed -n 's|^\(/.*\)/\.config/ai-brain-backup$|\1|p' <<<"$LISTING" | s
 [[ -n "$OLD_HOME" ]] || die "cannot find the original home directory in snapshot $SNAPSHOT"
 echo "Snapshot: $SNAPSHOT (home was $OLD_HOME)"
 
+# Cursor's chat database: the consistent copy if there is one, else the file itself.
+CHATS=""
+for p in ".config/ai-brain-backup/cursor-state.vscdb" "$MAC_CURSOR/User/globalStorage/state.vscdb" \
+  "$LINUX_CURSOR/User/globalStorage/state.vscdb" "$WIN_CURSOR/User/globalStorage/state.vscdb"; do
+  if [[ -z "$CHATS" ]] && grep -qxF "$OLD_HOME/$p" <<<"$LISTING"; then CHATS="$p"; fi
+done
+
 if [[ "$DRY_RUN" == "1" ]]; then
-  case "$(uname -s)" in
-    Darwin) CURSOR_REL="$MAC_CURSOR" ;;
-    *)      CURSOR_REL="$LINUX_CURSOR" ;;
-  esac
+  CURSOR_REL="${CURSOR_DEST#"$HOME/"}"
   overwrite=0
   added=0
   while IFS= read -r path; do
     [[ "$path" == "$OLD_HOME/"* ]] || continue
     rel="${path#"$OLD_HOME/"}"
-    [[ "$rel" == ".config/ai-brain-backup"* ]] && continue
+    if [[ "$rel" == "$CHATS" ]]; then rel="$CURSOR_REL/User/globalStorage/state.vscdb"
+    elif [[ "$rel" == ".config/ai-brain-backup"* || "$rel" == *"/Cursor/User/globalStorage/state.vscdb"* ]]; then continue; fi
     if [[ "$rel" == "$MAC_CURSOR/"* ]]; then
       dest="$HOME/$CURSOR_REL/${rel#"$MAC_CURSOR/"}"
     elif [[ "$rel" == "$LINUX_CURSOR/"* ]]; then
@@ -71,11 +83,20 @@ if [[ "${RESTORE_LIVE:-0}" != "1" ]]; then
   echo "transcripts: $(find "$TARGET" -name '*.jsonl' | wc -l | tr -d ' ')"
   echo "skills:      $(find "$TARGET" -name 'SKILL.md' | wc -l | tr -d ' ')"
   [[ "$FILES" -gt 0 ]] || die "restore produced no files"
+  if [[ -z "$CHATS" ]]; then echo "Cursor chats: not in this backup"
+  elif has_python; then python3 "$CURSOR_TOOL" check "$TARGET/$CHATS" || die "Cursor chats failed the check"
+  else echo "Cursor chats: in this backup, not checked (Python 3.9 or newer is needed to restore them)"; fi
   if [[ "${KEEP:-0}" == "1" ]]; then echo "Kept: $TARGET"; else echo "Temp copy deleted."; fi
   echo "TEST RESTORE OK"
   exit 0
 fi
 
+if [[ -n "$CHATS" ]]; then
+  has_python || die "Python 3.9 or newer is needed to restore the Cursor chats. Nothing was changed."
+  python3 "$CURSOR_TOOL" closed "$CURSOR_DB" || die "Nothing was changed."
+  echo "Cursor's chat list, settings and logins on this computer are replaced by the ones in the backup."
+  echo "The current ones are kept in a separate file."
+fi
 echo "LIVE restore overwrites matching files in $HOME (close Cursor and Claude first)."
 read -r -p "Type RESTORE to confirm: " ans
 [[ "$ans" == "RESTORE" ]] || { echo "Aborted."; exit 0; }
@@ -85,14 +106,19 @@ read -r -p "Type RESTORE to confirm: " ans
 restic restore "$SNAPSHOT:$OLD_HOME" --target "$HOME" \
   --exclude "/$MAC_CURSOR" --exclude "/$LINUX_CURSOR" --exclude "/$WIN_CURSOR" --exclude "/.config/ai-brain-backup"
 
-case "$(uname -s)" in
-  Darwin) CURSOR_DEST="$HOME/$MAC_CURSOR" ;;
-  *)      CURSOR_DEST="$HOME/$LINUX_CURSOR" ;;
-esac
 for src in "$MAC_CURSOR" "$LINUX_CURSOR" "$WIN_CURSOR"; do
   if grep -qxF "$OLD_HOME/$src" <<<"$LISTING"; then
     mkdir -p "$CURSOR_DEST"
-    restic restore "$SNAPSHOT:$OLD_HOME/$src" --target "$CURSOR_DEST"
+    restic restore "$SNAPSHOT:$OLD_HOME/$src" --target "$CURSOR_DEST" --exclude "/User/globalStorage/state.vscdb*"
   fi
 done
+if [[ -n "$CHATS" ]]; then
+  STAGE="$(mktemp -d "$HOME/.config/ai-brain-backup/restore.XXXXXX")"
+  trap 'rm -rf "$STAGE"' EXIT
+  restic restore "$SNAPSHOT:$OLD_HOME/$(dirname "$CHATS")" --target "$STAGE" --include "/$(basename "$CHATS")"
+  python3 "$CURSOR_TOOL" install "$STAGE/$(basename "$CHATS")" "$CURSOR_DB" --home "$HOME" --old-home "$OLD_HOME" \
+    || die "everything else was restored, but not the Cursor chats"
+else
+  echo "NOTE: this backup has no Cursor chats, so none were restored."
+fi
 echo "LIVE RESTORE OK -> $HOME"

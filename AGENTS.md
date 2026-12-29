@@ -20,6 +20,8 @@ Keep this repo **100% generic**: no personal dotfiles, no third-party skills, no
 - `schedule/` — `com.user.ai-brain-backup.plist` (macOS launchd), `ai-brain-backup.service` + `ai-brain-backup.timer` (Linux systemd user).
 - `tests/roundtrip.sh` — Isolated end-to-end test in throwaway `$HOME` directories (`same-os` + `cross-os`, re-install idempotency, wrong-password rejection). Never touches real `$HOME` or real schedules.
 - `install.ps1`, `restore.ps1`, `backup/ai-brain-backup.ps1`, `backup/paths.windows.txt` — Native Windows versions using Task Scheduler. They share the config layout, `AI_BRAIN_*` names and `ai-brain` tag with the bash scripts, so change both sides together. Keep them ASCII and compatible with Windows PowerShell 5.1.
+- `backup/cursor_chats.py` — Copies, checks, installs and reconnects Cursor's chat database (`state.vscdb`), used by both the bash and PowerShell scripts. Python 3.9+ standard library only. Cursor's project ID is an MD5 of the folder path plus its creation time (macOS, Windows) or inode (Linux), so it differs on every computer. The layout is undocumented: never write to a database while Cursor is open, and always keep the previous one.
+- `tests/cursor_test.py`, `tests/cursor_db.py` — Tests for it with made-up databases.
 - `tests/roundtrip.ps1` — The same end-to-end test for the Windows scripts. Also runs in PowerShell 7 on macOS and Linux.
 - `mcp/ai_brain_mcp.py` — Optional read-only MCP server over stdio. Python 3.9+ standard library only. It must never write files, use the network or read outside the note and chat folders.
 - `tests/mcp_test.py` — MCP server test in a throwaway home.
@@ -55,6 +57,7 @@ plutil -lint schedule/com.user.ai-brain-backup.plist
 
 # 5. MCP server
 python3 tests/mcp_test.py
+python3 tests/cursor_test.py
 
 # 6. Windows scripts, if PowerShell is installed (CI runs them on real Windows)
 pwsh -NoProfile -File tests/roundtrip.ps1

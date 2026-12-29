@@ -39,6 +39,11 @@ echo "==> Tools ($OS)"
 mkdir -p "$HOME/.local/bin"
 command -v restic >/dev/null || pkg_install restic
 restic version
+has_python() { python3 -c 'import sqlite3, sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; }
+if ! has_python; then
+  if command -v pacman >/dev/null; then pkg_install python || true; else pkg_install python3 || true; fi
+  has_python || echo "WARNING: Python 3.9 or newer not found. Cursor chats will not be backed up until you install it."
+fi
 
 echo "==> Config ($CONF_DIR)"
 mkdir -p "$CONF_DIR" "$HOME/.local/state/ai-brain-backup"
@@ -111,6 +116,7 @@ else
 fi
 chmod 600 "$CONF_DIR/restic.env"
 install -m 755 "$SRC_DIR/backup/ai-brain-backup.sh" "$BIN"
+install -m 755 "$SRC_DIR/backup/cursor_chats.py" "$BIN-cursor.py"
 
 parse_schedule() {
   local raw="${AI_BRAIN_SCHEDULE_TIME:-}" login="${AI_BRAIN_SCHEDULE_LOGIN:-}" ans

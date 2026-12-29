@@ -1,5 +1,5 @@
 # AI Brain Backup CLI for Windows (PowerShell 5.1 or newer).
-#   ai-brain-backup [run|status|list|verify|doctor|help]
+#   ai-brain-backup [run|status|list|verify|doctor|reconnect|help]
 param([string]$Command = 'run')
 $ErrorActionPreference = 'Stop'
 $UserHome = $env:USERPROFILE
@@ -12,6 +12,9 @@ $SecretsFile = Join-Path $ConfDir 'excludes-secrets.txt'  # present only when se
 $LogFile = Join-Path $StateDir 'ai-brain-backup.log'
 $LastSuccess = Join-Path $StateDir 'last-success'
 $TaskName = 'AI Brain Backup'
+$CursorDb = [IO.Path]::GetFullPath((Join-Path $UserHome 'AppData/Roaming/Cursor/User/globalStorage/state.vscdb'))
+$CursorCopy = Join-Path $ConfDir 'cursor-state.vscdb'  # exists only while a backup runs
+$CursorTool = Join-Path $UserHome '.local/bin/ai-brain-backup-cursor.py'
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 try { [Console]::OutputEncoding = $Utf8 } catch { Write-Verbose 'no console' }
 
@@ -51,6 +54,26 @@ function Invoke-Restic([string[]]$Arguments) {
   if ($LASTEXITCODE -ne 0) { throw "restic $($Arguments[0]) failed (exit code $LASTEXITCODE)" }
 }
 
+function Find-Python {
+  $ErrorActionPreference = 'Continue'
+  foreach ($name in 'python', 'python3', 'py') {
+    if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { continue }
+    # The Microsoft Store placeholder is also called python, so check that it really runs.
+    & $name -c 'import sqlite3, sys; sys.exit(sys.version_info < (3, 9))' 2>&1 | Out-Null
+    if ($LASTEXITCODE -eq 0) { return $name }
+  }
+}
+
+function Invoke-CursorTool([string[]]$Arguments) {
+  $ErrorActionPreference = 'Continue'
+  & (Find-Python) $CursorTool @Arguments 2>&1 | ForEach-Object { "$_" }
+  if ($LASTEXITCODE -ne 0) { throw "Cursor chats: $($Arguments[0]) failed" }
+}
+
+function Remove-CursorCopy {
+  Get-ChildItem -Path "$CursorCopy*" -File -ErrorAction SilentlyContinue | Remove-Item -Force
+}
+
 function Send-FailureNotice([string]$Message) {
   if ($env:AI_BRAIN_NO_NOTIFY -eq '1') { return }
   try {
@@ -80,7 +103,7 @@ function Read-PathList([string]$File) {
   }
 }
 
-function Write-Manifest([int]$Count) {
+function Write-Manifest([int]$Count, [string]$CursorChats) {
   $known = @('cursor:.cursor', 'claude-code:.claude', 'codex:.codex', 'gemini-cli:.gemini', 'copilot-cli:.copilot',
     'continue:.continue', 'opencode:.config/opencode', 'windsurf:.codeium/windsurf')
   $tools = @(foreach ($entry in $known) {
@@ -95,6 +118,7 @@ function Write-Manifest([int]$Count) {
     arch           = "$env:PROCESSOR_ARCHITECTURE"
     restic_version = ("$(& restic version)" -split ' ')[1]
     tools          = $tools
+    cursor_chats   = $CursorChats
     paths_count    = $Count
   }
   [IO.File]::WriteAllText((Join-Path $ConfDir 'manifest.json'), ($manifest | ConvertTo-Json), $Utf8)
@@ -106,21 +130,43 @@ function Invoke-Backup {
     Import-ResticEnv
     # restic does not apply excludes to paths named directly, so drop those here.
     $secret = @()
-    $excludes = @('--exclude-file', $ExcludesFile)
+    $excludes = @('--exclude-file', $ExcludesFile, '--exclude', "$CursorDb*")
     if (Test-Path -LiteralPath $SecretsFile) {
       $secret = @(Read-PathList $SecretsFile)
       $excludes += @('--exclude-file', $SecretsFile)
       Write-Log 'Leaving out SSH keys and login files'
     }
+    # Cursor may be writing to its chat database, so back up a consistent copy instead of the file.
+    $cursorChats = 'none'
+    $cursorFailed = $false
+    if (-not (Test-Path -LiteralPath $CursorDb)) { Write-Verbose 'no Cursor chats' }
+    elseif ($env:AI_BRAIN_SKIP_CURSOR_CHATS -eq '1') { $cursorChats = 'skipped' }
+    elseif (-not (Find-Python)) {
+      $cursorChats = 'missing'
+      Write-Log 'WARNING: Cursor chats are NOT in this backup: Python 3.9 or newer is needed (run install.ps1)'
+    } else {
+      $arguments = @('export', $CursorDb, $CursorCopy)
+      if ($secret.Count) { $arguments += '--skip-secrets' }
+      try {
+        Invoke-CursorTool $arguments | ForEach-Object { Write-Log $_ }
+        $cursorChats = 'included'
+      } catch {
+        $cursorChats = 'missing'
+        $cursorFailed = $true
+        Remove-CursorCopy
+        Write-Log 'ERROR: could not copy the Cursor chats; backing up everything else'
+      }
+    }
     $paths = @()
     foreach ($path in Read-PathList (Join-Path $ConfDir 'paths.txt')) {
-      if ($secret -contains $path) { continue }
+      if ($secret -contains $path -or $path.StartsWith($CursorDb, [StringComparison]::OrdinalIgnoreCase)) { continue }
       if (Test-Path -LiteralPath $path) { $paths += $path } else { Write-Log "skip (not present): $path" }
     }
     if ($paths.Count -eq 0) { throw 'no existing paths to back up' }
-    Write-Manifest $paths.Count
+    Write-Manifest $paths.Count $cursorChats
     Write-Log "Backing up $($paths.Count) paths -> $env:RESTIC_REPOSITORY"
     Invoke-Restic (@('backup') + $paths + $excludes + @('--tag', 'ai-brain')) | ForEach-Object { Write-Log $_ }
+    Remove-CursorCopy
 
     if ((Get-Date).DayOfWeek -eq 'Sunday') {
       $keep = @{ DAILY = 14; WEEKLY = 8; MONTHLY = 12 }
@@ -132,10 +178,12 @@ function Invoke-Backup {
       Invoke-Restic @('forget', '--tag', 'ai-brain', '--keep-daily', $keep.DAILY, '--keep-weekly', $keep.WEEKLY,
         '--keep-monthly', $keep.MONTHLY, '--prune') | ForEach-Object { Write-Log $_ }
     }
+    if ($cursorFailed) { throw 'backup finished without the Cursor chats' }
     [IO.File]::WriteAllText($LastSuccess, '')
     (Get-Item -LiteralPath $LastSuccess).LastWriteTime = Get-Date
     Write-Log 'OK backup complete.'
   } catch {
+    Remove-CursorCopy
     Write-Log "ERROR: $_"
     Send-FailureNotice "Backup failed (check $LogFile)"
     exit 1
@@ -152,6 +200,14 @@ function Show-Status {
   "Repository: $env:RESTIC_REPOSITORY"
   if (Test-Path -LiteralPath $SecretsFile) { 'SSH keys and login files: left out of new backups' }
   else { 'SSH keys and login files: included (encrypted)' }
+  $manifest = Join-Path $ConfDir 'manifest.json'
+  if (Test-Path -LiteralPath $manifest) {
+    switch (([IO.File]::ReadAllText($manifest) | ConvertFrom-Json).cursor_chats) {
+      'included' { 'Cursor chats: included' }
+      'skipped' { 'Cursor chats: left out (AI_BRAIN_SKIP_CURSOR_CHATS=1)' }
+      'missing' { "WARNING: Cursor chats are NOT in the last backup (see $LogFile)" }
+    }
+  }
   $age = Get-BackupAge
   if ($null -eq $age) { 'Last backup: never' }
   else {
@@ -185,6 +241,11 @@ function Test-Backup {
     $chats = @($files | Where-Object { $_.Extension -eq '.jsonl' })
     "Restored files: $($files.Count) (transcripts: $($chats.Count))"
     if ($files.Count -eq 0) { throw 'verify restored 0 files' }
+    $copy = Join-Path $target '.config/ai-brain-backup/cursor-state.vscdb'
+    if (Test-Path -LiteralPath $copy) {
+      if (-not (Find-Python)) { throw 'Python 3.9 or newer is needed to check the Cursor chats' }
+      Invoke-CursorTool @('check', $copy)
+    }
     '==> 3/3 Validating JSONL transcripts'
     # PowerShell 5.1 does not load the JSON reader by default.
     if ($PSVersionTable.PSEdition -ne 'Core') { Add-Type -AssemblyName System.Runtime.Serialization }
@@ -219,6 +280,9 @@ function Test-Setup {
     Invoke-Restic @('cat', 'config') | Out-Null
     '[OK]   repository reachable and password valid'
   } catch { "[FAIL] $_"; $issues++ }
+  if (Find-Python) { '[OK]   Python found (needed for Cursor chats)' }
+  elseif (Test-Path -LiteralPath $CursorDb) { '[FAIL] Python 3.9 or newer not found: Cursor chats are not backed up'; $issues++ }
+  else { '[WARN] Python 3.9 or newer not found (needed only for Cursor chats)' }
   $age = Get-BackupAge
   if ($null -eq $age) { '[WARN] no backup completed yet' }
   elseif ($age -lt 48) { "[OK]   last backup ${age}h ago" }
@@ -238,6 +302,7 @@ Usage: ai-brain-backup [command]
   list    List all snapshots
   verify  Check the repository, test-restore the latest snapshot, validate JSONL transcripts
   doctor  Diagnose restic, repository and schedule
+  reconnect  Relink restored Cursor chats after cloning more projects (quit Cursor first)
   help    Show this help
 '@
 
@@ -247,6 +312,10 @@ switch ($Command) {
   'list' { Import-ResticEnv; Invoke-Restic @('snapshots', '--tag', 'ai-brain') }
   'verify' { Test-Backup }
   'doctor' { Test-Setup }
+  'reconnect' {
+    if (-not (Find-Python)) { throw 'Python 3.9 or newer is needed' }
+    Invoke-CursorTool @('reconnect', $CursorDb, '--home', $UserHome)
+  }
   'help' { $usage }
   default { "Unknown command: $Command"; $usage; exit 1 }
 }

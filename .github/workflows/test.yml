@@ -25,6 +25,8 @@ jobs:
         run: PATH="$HOME/.local/bin:$PATH" ./tests/roundtrip.sh
       - name: MCP server
         run: python3 tests/mcp_test.py
+      - name: Cursor chats
+        run: python3 tests/cursor_test.py
 
   windows:
     runs-on: windows-latest
@@ -61,3 +63,6 @@ jobs:
       - name: MCP server
         shell: pwsh
         run: python tests/mcp_test.py
+      - name: Cursor chats
+        shell: pwsh
+        run: python tests/cursor_test.py

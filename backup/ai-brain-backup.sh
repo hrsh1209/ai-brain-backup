@@ -5,6 +5,7 @@
 #   ai-brain-backup list    list snapshots
 #   ai-brain-backup verify  check repo integrity + temp restore + JSONL validation
 #   ai-brain-backup doctor  diagnose restic, config permissions, repo, scheduler
+#   ai-brain-backup reconnect  relink restored Cursor chats after cloning more projects
 #   ai-brain-backup help    show usage
 set -euo pipefail
 
@@ -15,9 +16,12 @@ PATHS_FILE="$CONF_DIR/paths.txt"
 EXCLUDES_FILE="$CONF_DIR/excludes.txt"
 SECRETS_FILE="$CONF_DIR/excludes-secrets.txt"  # present only when secrets are left out
 case "$(uname -s)" in
-  Darwin) DEFAULT_LOG="$HOME/Library/Logs/ai-brain-backup.log" ;;
-  *)      DEFAULT_LOG="$STATE_DIR/ai-brain-backup.log" ;;
+  Darwin) DEFAULT_LOG="$HOME/Library/Logs/ai-brain-backup.log"; CURSOR_DIR="$HOME/Library/Application Support/Cursor" ;;
+  *)      DEFAULT_LOG="$STATE_DIR/ai-brain-backup.log"; CURSOR_DIR="$HOME/.config/Cursor" ;;
 esac
+CURSOR_DB="$CURSOR_DIR/User/globalStorage/state.vscdb"
+CURSOR_COPY="$CONF_DIR/cursor-state.vscdb"  # exists only while a backup runs
+CURSOR_TOOL="$HOME/.local/bin/ai-brain-backup-cursor.py"
 LOG_FILE="${AI_BRAIN_BACKUP_LOG:-$DEFAULT_LOG}"
 
 log() {
@@ -25,6 +29,7 @@ log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"
 }
 die() { echo "ERROR: $*" >&2; exit 1; }
+has_python() { python3 -c 'import sqlite3, sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; }
 
 notify_failure() {
   local msg="$1"
@@ -49,7 +54,7 @@ notify_failure() {
 }
 
 write_manifest() {
-  local count="$1" ver host entry tools=""
+  local count="$1" cursor_chats="$2" ver host entry tools=""
   for entry in cursor:.cursor claude-code:.claude codex:.codex gemini-cli:.gemini copilot-cli:.copilot \
     continue:.continue opencode:.config/opencode windsurf:.codeium/windsurf; do
     if [[ -d "$HOME/${entry#*:}" ]]; then tools+="${tools:+, }\"${entry%%:*}\""; fi
@@ -65,6 +70,7 @@ write_manifest() {
   "arch": "$(uname -m)",
   "restic_version": "$ver",
   "tools": [$tools],
+  "cursor_chats": "$cursor_chats",
   "paths_count": $count
 }
 EOF
@@ -85,7 +91,7 @@ load_env() {
 cmd_run() {
   mkdir -p "$STATE_DIR" "$(dirname "$LOG_FILE")"
   local backup_ok=0
-  trap '[[ "${backup_ok:-0}" == "1" ]] || notify_failure "Backup failed (check $LOG_FILE)"' EXIT
+  trap 'rm -f "$CURSOR_COPY" "$CURSOR_COPY"-*; [[ "${backup_ok:-0}" == "1" ]] || notify_failure "Backup failed (check $LOG_FILE)"' EXIT
   [[ -f "$ENV_FILE" ]] || { log "ERROR: missing $ENV_FILE (run install.sh)"; exit 1; }
   [[ -f "$PATHS_FILE" && -f "$EXCLUDES_FILE" ]] || { log "ERROR: missing paths/excludes in $CONF_DIR (run install.sh)"; exit 1; }
   command -v restic >/dev/null || { log "ERROR: restic not installed (run install.sh)"; exit 1; }
@@ -95,23 +101,41 @@ cmd_run() {
   if [[ -f "$SECRETS_FILE" ]]; then
     while IFS= read -r line; do secrets+="${line/\$HOME/$HOME}"$'\n'; done < "$SECRETS_FILE"
   fi
+  # Cursor may be writing to its chat database, so back up a consistent copy instead of the file.
+  local cursor_chats="none" cursor_failed=0 cursor_args=("$CURSOR_DB" "$CURSOR_COPY")
+  if [[ -n "$secrets" ]]; then cursor_args+=(--skip-secrets); fi
+  if [[ ! -f "$CURSOR_DB" ]]; then :
+  elif [[ "${AI_BRAIN_SKIP_CURSOR_CHATS:-0}" == "1" ]]; then cursor_chats="skipped"
+  elif ! has_python; then
+    cursor_chats="missing"
+    log "WARNING: Cursor chats are NOT in this backup: Python 3.9 or newer is needed (run install.sh)"
+  elif python3 "$CURSOR_TOOL" export "${cursor_args[@]}" 2>&1 | tee -a "$LOG_FILE"; then cursor_chats="included"
+  else
+    cursor_chats="missing"; cursor_failed=1
+    rm -f "$CURSOR_COPY" "$CURSOR_COPY"-*
+    log "ERROR: could not copy the Cursor chats; backing up everything else"
+  fi
+
   while IFS= read -r p || [[ -n "$p" ]]; do
     [[ -z "$p" || "$p" =~ ^[[:space:]]*# ]] && continue
     p="${p/\$HOME/$HOME}"
+    [[ "$p" == "$CURSOR_DB"* ]] && continue  # covered by the copy
     # restic does not apply excludes to paths named directly, so drop those here.
     if [[ -n "$secrets" ]] && grep -qxF -- "${p%/}" <<<"$secrets"; then continue; fi
     if [[ -e "$p" ]]; then paths+=("$p"); else log "skip (not present): $p"; fi
   done < "$PATHS_FILE"
   [[ ${#paths[@]} -gt 0 ]] || { log "ERROR: no existing paths to back up"; exit 1; }
 
-  write_manifest "${#paths[@]}"
+  write_manifest "${#paths[@]}" "$cursor_chats"
   log "Backing up ${#paths[@]} paths -> $RESTIC_REPOSITORY"
-  local excludes=(--exclude-file "$EXCLUDES_FILE")
+  local excludes=(--exclude-file "$EXCLUDES_FILE" --exclude "$CURSOR_DB*")
   if [[ -f "$SECRETS_FILE" ]]; then
     excludes+=(--exclude-file "$SECRETS_FILE")
     log "Leaving out SSH keys and login files"
   fi
   restic backup "${paths[@]}" "${excludes[@]}" --tag ai-brain 2>&1 | tee -a "$LOG_FILE"
+
+  rm -f "$CURSOR_COPY" "$CURSOR_COPY"-*
 
   # Weekly prune (Sunday): configurable via AI_BRAIN_KEEP_DAILY/WEEKLY/MONTHLY
   if [[ "$(date +%u)" == "7" ]]; then
@@ -120,6 +144,7 @@ cmd_run() {
     restic forget --tag ai-brain --keep-daily "$kd" --keep-weekly "$kw" --keep-monthly "$km" --prune 2>&1 | tee -a "$LOG_FILE"
   fi
 
+  [[ "$cursor_failed" == "0" ]] || { log "ERROR: backup finished without the Cursor chats"; exit 1; }
   backup_ok=1
   trap - EXIT
   touch "$STATE_DIR/last-success"
@@ -131,6 +156,11 @@ cmd_status() {
   echo "Repository: $RESTIC_REPOSITORY"
   if [[ -f "$SECRETS_FILE" ]]; then echo "SSH keys and login files: left out of new backups"
   else echo "SSH keys and login files: included (encrypted)"; fi
+  case "$(sed -n 's/.*"cursor_chats": "\([a-z]*\)".*/\1/p' "$CONF_DIR/manifest.json" 2>/dev/null)" in
+    included) echo "Cursor chats: included" ;;
+    skipped)  echo "Cursor chats: left out (AI_BRAIN_SKIP_CURSOR_CHATS=1)" ;;
+    missing)  echo "WARNING: Cursor chats are NOT in the last backup (see $LOG_FILE)" ;;
+  esac
   if [[ -f "$STATE_DIR/last-success" ]]; then
     local now mtime age_h
     now="$(date +%s)"
@@ -175,6 +205,12 @@ cmd_verify() {
   jsonl_count="$(find "$target" -name '*.jsonl' | wc -l | tr -d ' ')"
   echo "Restored files: $files (transcripts: $jsonl_count)"
   [[ "$files" -gt 0 ]] || die "verify restored 0 files"
+
+  local copy="$target/.config/ai-brain-backup/cursor-state.vscdb"
+  if [[ -f "$copy" ]]; then
+    has_python || die "Python 3.9 or newer is needed to check the Cursor chats"
+    python3 "$CURSOR_TOOL" check "$copy" || die "Cursor chats failed the check"
+  fi
 
   echo "==> 3/3 Validating JSONL transcripts"
   if [[ "$jsonl_count" -gt 0 ]] && command -v python3 >/dev/null; then
@@ -254,6 +290,12 @@ cmd_doctor() {
     fi
   fi
 
+  if has_python; then echo "[OK]   Python found (needed for Cursor chats)"
+  elif [[ -f "$CURSOR_DB" ]]; then
+    echo "[FAIL] Python 3.9 or newer not found: Cursor chats are not backed up"
+    issues=$((issues + 1))
+  else echo "[WARN] Python 3.9 or newer not found (needed only for Cursor chats)"; fi
+
   if [[ -f "$STATE_DIR/last-success" ]]; then
     local now mtime age_h
     now="$(date +%s)"
@@ -299,6 +341,11 @@ cmd_doctor() {
   fi
 }
 
+cmd_reconnect() {
+  has_python || die "Python 3.9 or newer is needed"
+  python3 "$CURSOR_TOOL" reconnect "$CURSOR_DB" --home "$HOME"
+}
+
 cmd_help() {
   cat <<'EOF'
 Usage: ai-brain-backup [command]
@@ -309,6 +356,7 @@ Commands:
   list    List all snapshots
   verify  Run restic check, test-restore latest snapshot, and validate JSONL transcripts
   doctor  Diagnose restic version, config permissions, repository, and scheduler
+  reconnect  Relink restored Cursor chats after cloning more projects (quit Cursor first)
   help    Show this help
 EOF
 }
@@ -319,6 +367,7 @@ case "${1:-run}" in
   list)          cmd_list ;;
   verify)        cmd_verify ;;
   doctor)        cmd_doctor ;;
+  reconnect)     cmd_reconnect ;;
   help|-h|--help) cmd_help ;;
   *) echo "Unknown command: $1" >&2; cmd_help >&2; exit 1 ;;
 esac

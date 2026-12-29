@@ -3,6 +3,4 @@ $HOME/Library/Application Support/Cursor/AgentStores
 $HOME/Library/Application Support/Cursor/User/settings.json
 $HOME/Library/Application Support/Cursor/User/keybindings.json
 $HOME/Library/Application Support/Cursor/User/snippets
-# Optional, can be large:
-# $HOME/Library/Application Support/Cursor/User/globalStorage
-# $HOME/Library/Application Support/Cursor/User/workspaceStorage
+# Cursor's chat database is added by the backup script itself.

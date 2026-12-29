@@ -31,6 +31,16 @@ function Test-Repository([string]$Repo, [string]$PasswordFile) {
   $LASTEXITCODE -eq 0
 }
 
+function Find-Python {
+  $ErrorActionPreference = 'Continue'
+  foreach ($name in 'python', 'python3', 'py') {
+    if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { continue }
+    # The Microsoft Store placeholder is also called python, so check that it really runs.
+    & $name -c 'import sqlite3, sys; sys.exit(sys.version_info < (3, 9))' 2>&1 | Out-Null
+    if ($LASTEXITCODE -eq 0) { return $name }
+  }
+}
+
 Write-Host '==> Tools (windows)'
 if (-not (Get-Command restic -ErrorAction SilentlyContinue)) {
   if (Get-Command winget -ErrorAction SilentlyContinue) {
@@ -44,6 +54,18 @@ if (-not (Get-Command restic -ErrorAction SilentlyContinue)) {
   }
 }
 restic version
+if (-not (Find-Python)) {
+  if (Get-Command winget -ErrorAction SilentlyContinue) {
+    winget install --id Python.Python.3.13 -e --accept-source-agreements --accept-package-agreements
+  } elseif (Get-Command scoop -ErrorAction SilentlyContinue) { scoop install python }
+  elseif (Get-Command choco -ErrorAction SilentlyContinue) { choco install python -y }
+  # New entries first, so the real Python wins over the Microsoft Store placeholder.
+  $env:Path = @([Environment]::GetEnvironmentVariable('Path', 'User'), [Environment]::GetEnvironmentVariable('Path', 'Machine'),
+    $env:Path) -join [IO.Path]::PathSeparator
+  if (-not (Find-Python)) {
+    Write-Host 'WARNING: Python 3.9 or newer not found. Cursor chats will not be backed up until you install it.'
+  }
+}
 
 Write-Host "==> Config ($ConfDir)"
 New-Item -ItemType Directory -Force -Path $ConfDir, $BinDir, (Join-Path $UserHome '.local/state/ai-brain-backup') | Out-Null
@@ -120,6 +142,7 @@ else {
 
 $script = Join-Path $BinDir 'ai-brain-backup.ps1'
 Copy-Item (Join-Path $Src 'backup/ai-brain-backup.ps1') $script -Force
+Copy-Item (Join-Path $Src 'backup/cursor_chats.py') (Join-Path $BinDir 'ai-brain-backup-cursor.py') -Force
 [IO.File]::WriteAllText((Join-Path $BinDir 'ai-brain-backup.cmd'),
   "@powershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0ai-brain-backup.ps1`" %*`r`n", $Utf8)
 

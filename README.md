@@ -131,7 +131,7 @@ Check your employer's policy before you store work chats anywhere.
 
 ## What is backed up
 
-- **Cursor:** transcripts, rules, skills, agent stores, settings and snippets
+- **Cursor:** chats, plans, rules, skills, agent stores, settings and snippets
 - **Claude Code:** `~/.claude` and `~/.claude.json`, plus shared skills in `~/.agents`
 - **Other tools, where present:** Codex, Gemini CLI, Copilot CLI, Continue, Aider, OpenCode and Windsurf memories
 - **Knowledge notes:** `~/.ai-knowledge`
@@ -141,6 +141,21 @@ Chats that exist only in a web account, such as claude.ai or ChatGPT, are **not*
 
 To change the list, edit `~/.config/ai-brain-backup/paths.txt`.
 
+### Which chats come back after a restore
+
+| Tool | Chats backed up | Restore |
+|---|---|---|
+| Cursor | yes | Reconnected to your projects automatically. Tested. |
+| Claude Code | yes | Works when the project has the same folder path as before. |
+| Codex, Gemini CLI, Copilot CLI, Continue, OpenCode | their data folders | Files come back. Not tested in the tools themselves. |
+| Windsurf | memories only | Chats are not included. |
+| Aider | config only | Chat history is normally in each project folder. |
+| VS Code Copilot Chat, Cline, JetBrains, Zed | no | Not supported yet. |
+
+**Cursor's chat database can be several GB**, so check that your storage has room. The backup makes a temporary copy, so the same amount of free disk space is needed (three times as much if you leave out logins). To leave the database out, add `AI_BRAIN_SKIP_CURSOR_CHATS=1` to `~/.config/ai-brain-backup/restic.env`.
+
+Cursor chats need Python 3.9 or newer. The installer tries to install it if it is missing.
+
 ### Leave out SSH keys and logins
 
 Answer yes when the installer asks, or run this with your own backup time:
@@ -149,7 +164,7 @@ Answer yes when the installer asks, or run this with your own backup time:
 AI_BRAIN_SCHEDULE_TIME=02:17 AI_BRAIN_SKIP_SECRETS=1 ./install.sh
 ```
 
-New backups then skip `~/.ssh`, `~/.claude.json`, the backup's own password and the known login files of the supported tools ([full list](backup/excludes-secrets.txt)). Your choice is kept when you re-run the installer; `AI_BRAIN_SKIP_SECRETS=0` includes them again.
+New backups then remove known login entries from the copy of Cursor's database, and skip `~/.ssh`, `~/.claude.json`, the backup's own password and the known login files of the supported tools ([full list](backup/excludes-secrets.txt)). Your choice is kept when you re-run the installer; `AI_BRAIN_SKIP_SECRETS=0` includes them again.
 
 - **After a restore** you create new SSH keys, sign in to your tools again, and redo settings kept in the skipped files, such as Claude Code's MCP servers.
 - **This is not a secret scanner.** Keys typed into chats, shell config, `~/.gitconfig` or other tool settings are still backed up. Add more patterns to `~/.config/ai-brain-backup/excludes.txt`.
@@ -177,8 +192,11 @@ It keeps existing files and adds one section to `~/.claude/CLAUDE.md`. You can a
 3. Clone this repo, run `./install.sh`, and give the **same** folder and password. For cloud storage, fill in `restic.env` with the same values and skip `restic init`.
 4. Run `./restore.sh` to test, then `./restore.sh --dry-run` to list the files it would add or overwrite.
 5. Close Cursor and Claude, then run `RESTORE_LIVE=1 ./restore.sh`. It overwrites matching files in your home folder.
+6. Open your projects in Cursor. If the restore listed projects that are not on this computer yet, clone them, open each one once, quit Cursor and run `~/.local/bin/ai-brain-backup reconnect`.
 
-**Different username or OS?** That works. Files go to the new home folder, and Cursor data goes to the right place for that OS. Cursor and Claude name chat folders after project paths, so if a project moved, its old chats may not show up in the app. The `.jsonl` files are still there to read.
+**Cursor chats on the new computer:** the restore replaces Cursor's chat list, settings and logins with the ones from the backup. It keeps the current ones next to the database as `state.vscdb.before-restore-<date>`. Delete that file once you are happy with the result, because it can be large.
+
+**Different username or OS?** That works. Files go to the new home folder, and Cursor data goes to the right place for that OS. Cursor chats are reconnected if the project is in the same place inside your home folder. Claude Code names chat folders after the full project path, so if that changed, its old chats may not show up. The `.jsonl` files are still there to read.
 
 **Another laptop's backup?** That works too. Use that backup's folder and **its** password. If several machines share one backup, the newest snapshot is used by default. Pick another with `SNAPSHOT=<id> ./restore.sh`.
 
@@ -230,6 +248,7 @@ It checks the backup, restores the latest snapshot to a temporary folder, and ch
 | `ai-brain-backup list` | all snapshots |
 | `ai-brain-backup verify` | full check, as above |
 | `ai-brain-backup doctor` | check restic, permissions, password and schedule |
+| `ai-brain-backup reconnect` | show restored Cursor chats for projects you cloned later |
 
 These short names need `~/.local/bin` on your `PATH`. Otherwise use `~/.local/bin/ai-brain-backup`.
 
@@ -253,6 +272,7 @@ Each backup also contains `~/.config/ai-brain-backup/manifest.json`, which recor
 | `repository is already locked` | check that no backup is running, then run `( . ~/.config/ai-brain-backup/restic.env; restic unlock )` |
 | `wrong password or no key found` | use the password saved for **this** backup; each backup has its own |
 | restore fails with an old restic | restic 0.16 or newer is needed; get a [current release](https://github.com/restic/restic/releases) (Ubuntu 22.04 ships an older one) |
+| Cursor chats missing after a restore | clone the project to the same place, open it once, quit Cursor, then run `~/.local/bin/ai-brain-backup reconnect` |
 | anything else | run `~/.local/bin/ai-brain-backup doctor`, then read the log (see [Support](#support)) |
 
 ## Upgrade or uninstall

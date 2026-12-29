@@ -10,6 +10,8 @@ foreach ($name in 'DIR', 'PASSWORD', 'SKIP_SECRETS', 'SETUP_KNOWLEDGE') {
 }
 $env:AI_BRAIN_NO_SCHEDULE = '1'
 $env:AI_BRAIN_NO_NOTIFY = '1'
+$env:AI_BRAIN_NO_PROCESS_CHECK = '1'
+$Python = if ($env:OS -eq 'Windows_NT') { 'python' } else { 'python3' }
 $env:RESTIC_CACHE_DIR = Join-Path $Work 'cache'
 $env:CI = 'true'
 
@@ -43,11 +45,16 @@ function Test-Case([string]$Name, [string]$Cursor) {
   Add-File "$old/.claude.json" 'secret'
   Add-File "$old/.ssh/id_test" 'secret'
   Add-File "$old/$Cursor/User/settings.json" 'settings'
+  $project = Join-Path $new 'app'
+  New-Item -ItemType Directory -Force -Path $project | Out-Null
+  $db = "$Cursor/User/globalStorage/state.vscdb"
+  & $Python "$Src/tests/cursor_db.py" make "$old/$db" (Join-Path $old 'app')
+  Assert ($LASTEXITCODE -eq 0) "$Name make database"
 
   $out = Invoke-As $old "$Src/install.ps1" -Set @{ AI_BRAIN_DIR = $store }
   Assert ($Code -eq 0) "$Name install: $out"
   $conf = Join-Path $old '.config/ai-brain-backup'
-  [IO.File]::AppendAllText("$conf/paths.txt", "`n`$HOME/$Cursor/User/settings.json`n")
+  [IO.File]::AppendAllText("$conf/paths.txt", "`n`$HOME/$Cursor/User/settings.json`n`$HOME/$db`n")
   $out = Invoke-As $old "$Src/install.ps1"
   Assert ($Code -eq 0 -and [IO.File]::ReadAllText("$conf/paths.txt").Contains("`$HOME/$Cursor/User")) "$Name re-install: $out"
 
@@ -61,7 +68,7 @@ function Test-Case([string]$Name, [string]$Cursor) {
     Assert ($Code -eq 0 -and $out.Contains($check[1])) "$Name $($check[0]): $out"
   }
   $out = Invoke-As $old "$Src/restore.ps1"
-  Assert ($Code -eq 0 -and $out.Contains('TEST RESTORE OK')) "$Name test restore: $out"
+  Assert ($Code -eq 0 -and $out.Contains('TEST RESTORE OK') -and $out.Contains('Cursor chats: 1')) "$Name test restore: $out"
 
   $out = Invoke-As $new "$Src/install.ps1" -Set @{ AI_BRAIN_DIR = $store; AI_BRAIN_PASSWORD = 'wrong' }
   Assert ($Code -ne 0) "$Name wrong password accepted"
@@ -69,16 +76,19 @@ function Test-Case([string]$Name, [string]$Cursor) {
   $out = Invoke-As $new "$Src/install.ps1" -Set @{ AI_BRAIN_DIR = $store; AI_BRAIN_PASSWORD = $password }
   Assert ($Code -eq 0) "$Name connect: $out"
   $out = Invoke-As $new "$Src/restore.ps1" @('-DryRun')
-  Assert ($out.Contains('0 file(s) would be overwritten, 6 new')) "$Name dry run before: $out"
+  Assert ($out.Contains('0 file(s) would be overwritten, 7 new')) "$Name dry run before: $out"
   $out = Invoke-As $new "$Src/restore.ps1" @('-Live') -InputText 'RESTORE'
   Assert ($Code -eq 0 -and $out.Contains('LIVE RESTORE OK')) "$Name live restore: $out"
   foreach ($file in '.cursor/projects/p/a.jsonl', '.claude/CLAUDE.md', '.ssh/id_test') {
     Assert ([IO.File]::ReadAllText("$old/$file") -eq [IO.File]::ReadAllText("$new/$file")) "$Name $file"
   }
   Assert ([IO.File]::ReadAllText("$new/AppData/Roaming/Cursor/User/settings.json") -eq 'settings') "$Name cursor settings"
+  $out = & $Python "$Src/tests/cursor_db.py" linked "$new/AppData/Roaming/Cursor/User/globalStorage/state.vscdb" $project 2>&1 | Out-String
+  Assert ($LASTEXITCODE -eq 0) "$Name chats not reconnected: $out"
+  Assert (-not (Test-Path "$conf/cursor-state.vscdb*")) "$Name temporary copy left behind"
   if ($Cursor -ne 'AppData/Roaming/Cursor') { Assert (-not (Test-Path "$new/$Cursor")) "$Name stray $Cursor" }
   $out = Invoke-As $new "$Src/restore.ps1" @('-DryRun')
-  Assert ($out.Contains('6 file(s) would be overwritten, 0 new')) "$Name dry run after: $out"
+  Assert ($out.Contains('7 file(s) would be overwritten, 0 new')) "$Name dry run after: $out"
 
   # verify must notice a broken transcript
   Add-File "$old/.cursor/projects/p/bad.jsonl" '{"broken'

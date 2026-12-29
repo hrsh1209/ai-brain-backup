@@ -2,6 +2,8 @@
 # install.sh joins this file with paths.<os>.txt into ~/.config/ai-brain-backup/paths.txt.
 # After that, edit the installed copy: install.sh never overwrites it.
 $HOME/.cursor/projects
+$HOME/.cursor/chats
+$HOME/.cursor/plans
 $HOME/.cursor/rules
 $HOME/.cursor/skills-cursor
 $HOME/.claude
